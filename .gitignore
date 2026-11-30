@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# macOS metadata
+.DS_Store
+**/.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment overrides & local secrets
+.env
+.env.local
+api-keys.json
+secrets.json

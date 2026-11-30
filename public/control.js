@@ -1,0 +1,1073 @@
+const socket = io();
+const $ = (id) => document.getElementById(id);
+
+const DEFAULT_USERNAME = "fran.tardencilla";
+const USERNAME_STORAGE_KEY = "mystic.tiktokUsername";
+const EULER_KEY_STORAGE_KEY = "mystic.eulerApiKey";
+const CALIBRATION_STORAGE_KEY = "mystic.overlayCalibration";
+const AVATAR_COLORS = ["#7c3aed", "#ec4899", "#06b6d4", "#f59e0b", "#10b981", "#ef4444"];
+
+const DEFAULT_DRAW_HAND = { dx: 61, dy: 20, scale: 1.09, rot: 7 };
+const DEFAULT_NAME_HAND = { dx: 10, dy: 11, scale: 1.09, rot: 7 };
+
+let currentTikTokStatus = "disconnected";
+let eventHistory = [];
+let selectedCategory = "medium";
+let selectedSampleIdx = 0;
+let uploadedDataUrl = null;
+let overlayConfig = {
+  speedMultiplier: 0.65,
+  soundEnabled: true,
+  soundVolume: 0.65,
+  handAdj: { ...DEFAULT_DRAW_HAND },
+  writingNameHandPosition: { ...DEFAULT_NAME_HAND },
+  customBackgroundUrl: null,
+  customBackgroundName: null,
+  customHandUrl: null,
+  customAudioUrl: null,
+  customAudioName: null,
+  customWritingAudioUrl: null,
+  customWritingAudioName: null,
+  customPaperAudioUrl: null,
+  customPaperAudioName: null
+};
+
+// ---------------------------------------------------------------------------
+// 1. PERSISTED SETTINGS (TikTok username + hand calibration)
+// ---------------------------------------------------------------------------
+const savedUsername = localStorage.getItem(USERNAME_STORAGE_KEY);
+$("tiktok-username").value =
+  savedUsername && savedUsername.trim() ? savedUsername : DEFAULT_USERNAME;
+
+$("tiktok-username").addEventListener("input", () => {
+  localStorage.setItem(USERNAME_STORAGE_KEY, $("tiktok-username").value);
+});
+
+const savedEulerKey = localStorage.getItem(EULER_KEY_STORAGE_KEY);
+if (savedEulerKey && savedEulerKey.trim()) {
+  $("euler-api-key").value = savedEulerKey.trim();
+}
+$("euler-api-key").addEventListener("input", () => {
+  const val = $("euler-api-key").value.trim();
+  if (val) localStorage.setItem(EULER_KEY_STORAGE_KEY, val);
+  else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
+});
+
+$("tiktok-username").addEventListener("keydown", (event) => {
+  if (
+    event.key === "Enter" &&
+    currentTikTokStatus !== "connected" &&
+    currentTikTokStatus !== "connecting"
+  ) {
+    connectTikTok();
+  }
+});
+
+function loadSavedCalibration() {
+  try {
+    const raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch {}
+  return null;
+}
+
+function saveCalibrationLocally() {
+  try {
+    localStorage.setItem(
+      CALIBRATION_STORAGE_KEY,
+      JSON.stringify({
+        speedMultiplier: overlayConfig.speedMultiplier,
+        soundEnabled: overlayConfig.soundEnabled,
+        soundVolume: overlayConfig.soundVolume,
+        handAdj: overlayConfig.handAdj,
+        writingNameHandPosition: overlayConfig.writingNameHandPosition
+      })
+    );
+  } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// 2. ELECTRON DESKTOP ACTIONS
+// ---------------------------------------------------------------------------
+const desktopApi = window.mysticDesktop;
+if (desktopApi && desktopApi.isDesktop) {
+  $("quit-app").classList.remove("hidden");
+  $("quit-app").onclick = () => desktopApi.quitApplication();
+  $("open-overlay").onclick = () => desktopApi.focusOverlay();
+} else {
+  $("open-overlay").onclick = () => window.open("/", "_blank", "noopener");
+}
+
+// ---------------------------------------------------------------------------
+// 3. TIKTOK CONNECTOR CONTROLS
+// ---------------------------------------------------------------------------
+function renderTikTokStatus(info) {
+  const status = info?.status || (info?.connected ? "connected" : "disconnected");
+  currentTikTokStatus = status;
+
+  const pill = $("tiktok-pill");
+  pill.className = `pill ${status}`;
+  pill.textContent = `TikTok: ${status}`;
+
+  $("tiktok-message").textContent =
+    info?.message ||
+    (status === "connected"
+      ? `Connected to @${info?.username || DEFAULT_USERNAME}`
+      : "TikTok connector not started. Click Connect when ready.");
+
+  const roomBadge = $("tiktok-room");
+  if (status === "connected" && info?.roomId) {
+    roomBadge.textContent = `Room ${info.roomId}`;
+    roomBadge.classList.remove("hidden");
+  } else {
+    roomBadge.textContent = "";
+    roomBadge.classList.add("hidden");
+  }
+
+  const busy = status === "connecting" || status === "connected";
+  $("tiktok-username").disabled = busy;
+  $("euler-api-key").disabled = busy;
+  $("tiktok-connect").disabled = busy;
+  $("tiktok-connect").textContent = status === "connecting" ? "Connecting…" : "Connect";
+  $("tiktok-disconnect").disabled = status !== "connected" && status !== "connecting";
+  if ($("euler-badge")) {
+    $("euler-badge").textContent = info?.eulerConfigured ? "(EulerStream active)" : "(no key)";
+  }
+}
+
+function connectTikTok() {
+  const raw = $("tiktok-username").value.trim().replace(/^@/, "");
+  const customEulerKey = $("euler-api-key").value.trim();
+  if (!raw) {
+    renderTikTokStatus({
+      status: "error",
+      connected: false,
+      message: "Enter a TikTok @username before connecting."
+    });
+    $("tiktok-username").focus();
+    return;
+  }
+
+  localStorage.setItem(USERNAME_STORAGE_KEY, raw);
+  $("tiktok-username").value = raw;
+
+  renderTikTokStatus({
+    status: "connecting",
+    connected: false,
+    username: raw,
+    eulerConfigured: true,
+    message: `Connecting to @${raw} via EulerStream…`
+  });
+
+  socket.emit(
+    "tiktok:connect",
+    { username: raw, signApiKey: customEulerKey || undefined },
+    (response) => {
+    if (!response) return;
+    if (response.status) {
+      renderTikTokStatus(response.status);
+    } else if (!response.ok) {
+      renderTikTokStatus({
+        status: "error",
+        connected: false,
+        username: raw,
+        message: response.error || "Could not connect to TikTok LIVE."
+      });
+    }
+  });
+}
+
+function disconnectTikTok() {
+  $("tiktok-disconnect").disabled = true;
+  socket.emit("tiktok:disconnect", (response) => {
+    if (response?.status) renderTikTokStatus(response.status);
+  });
+}
+
+$("tiktok-connect").onclick = connectTikTok;
+$("tiktok-disconnect").onclick = disconnectTikTok;
+
+// ---------------------------------------------------------------------------
+// 4. OVERLAY PREVIEW, SPEED, SOUND, HAND CALIBRATION & ASSET CONTROLS
+// ---------------------------------------------------------------------------
+function pushConfigPatch(patch) {
+  overlayConfig = {
+    ...overlayConfig,
+    ...patch,
+    handAdj: patch.handAdj ? { ...patch.handAdj } : overlayConfig.handAdj,
+    writingNameHandPosition: patch.writingNameHandPosition
+      ? { ...patch.writingNameHandPosition }
+      : overlayConfig.writingNameHandPosition
+  };
+  saveCalibrationLocally();
+  socket.emit("overlay:config:update", patch);
+}
+
+let lastOverlayStatus = {
+  queueLength: 0,
+  effectiveSpeed: 0.65,
+  queueBoost: 1
+};
+
+function renderSpeedLabel() {
+  const base = Number(overlayConfig.speedMultiplier) || 0.65;
+  const eff = Number(lastOverlayStatus.effectiveSpeed) || base;
+  const boost = Number(lastOverlayStatus.queueBoost) || 1;
+  $("speed-value-label").textContent =
+    boost > 1.01 ? `${base.toFixed(2)}x → ${eff.toFixed(2)}x (auto)` : `${base.toFixed(2)}x`;
+}
+
+function syncConfigUI(cfg) {
+  if (!cfg) return;
+  overlayConfig = {
+    ...overlayConfig,
+    ...cfg,
+    handAdj: { ...overlayConfig.handAdj, ...(cfg.handAdj || {}) },
+    writingNameHandPosition: {
+      ...overlayConfig.writingNameHandPosition,
+      ...(cfg.writingNameHandPosition || {})
+    }
+  };
+
+  if (document.activeElement !== $("speed-slider")) {
+    $("speed-slider").value = overlayConfig.speedMultiplier;
+  }
+  renderSpeedLabel();
+  const volPct = Math.round((overlayConfig.soundVolume ?? 0.65) * 100);
+  if (document.activeElement !== $("volume-slider")) {
+    $("volume-slider").value = volPct;
+  }
+  $("volume-value-label").textContent = `${volPct}%`;
+  $("sound-toggle-btn").textContent = overlayConfig.soundEnabled ? "ASMR: On" : "ASMR: Off";
+
+  const draw = overlayConfig.handAdj;
+  $("hx").value = Math.round(draw.dx);
+  $("hx-v").textContent = Math.round(draw.dx);
+  $("hy").value = Math.round(draw.dy);
+  $("hy-v").textContent = Math.round(draw.dy);
+  $("hs").value = Math.round(draw.scale * 100);
+  $("hs-v").textContent = Math.round(draw.scale * 100);
+  $("hr").value = Math.round(draw.rot);
+  $("hr-v").textContent = Math.round(draw.rot);
+
+  const name = overlayConfig.writingNameHandPosition;
+  $("nhx").value = Math.round(name.dx);
+  $("nhx-v").textContent = Math.round(name.dx);
+  $("nhy").value = Math.round(name.dy);
+  $("nhy-v").textContent = Math.round(name.dy);
+  $("nhs").value = Math.round(name.scale * 100);
+  $("nhs-v").textContent = Math.round(name.scale * 100);
+  $("nhr").value = Math.round(name.rot);
+  $("nhr-v").textContent = Math.round(name.rot);
+
+  $("background-status").textContent = overlayConfig.customBackgroundUrl
+    ? `Background changed: ${overlayConfig.customBackgroundName || "Custom image"}`
+    : "Using the default workspace background.";
+
+  if (overlayConfig.customHandUrl) {
+    $("reset-hand-btn").classList.remove("hidden");
+  } else {
+    $("reset-hand-btn").classList.add("hidden");
+  }
+
+  $("audio-status").textContent = overlayConfig.customAudioUrl
+    ? `Custom drawing sound: ${overlayConfig.customAudioName || "Uploaded audio"} (synced to speed)`
+    : "Using the default drawing pencil sound.";
+
+  $("writing-audio-status").textContent = overlayConfig.customWritingAudioUrl
+    ? `Custom writing sound: ${overlayConfig.customWritingAudioName || "Uploaded audio"} (synced to speed)`
+    : "Using the default writing name sound.";
+
+  $("paper-audio-status").textContent = overlayConfig.customPaperAudioUrl
+    ? `Custom paper remove sound: ${overlayConfig.customPaperAudioName || "Uploaded audio"}`
+    : "Using the default paper remove sound.";
+}
+
+function bindHandCalibration(controls, resetBtn, profileKey, defaults) {
+  const map = {
+    [controls.x]: ["dx", 1],
+    [controls.y]: ["dy", 1],
+    [controls.size]: ["scale", 0.01],
+    [controls.rotation]: ["rot", 1]
+  };
+
+  Object.entries(map).forEach(([id, [field, mult]]) => {
+    $(id).addEventListener("input", (event) => {
+      const val = Number(event.target.value);
+      $(`${id}-v`).textContent = val;
+      const updated = { ...overlayConfig[profileKey], [field]: val * mult };
+      pushConfigPatch({ [profileKey]: updated });
+    });
+  });
+
+  $(resetBtn).addEventListener("click", () => {
+    const updated = { ...defaults };
+    pushConfigPatch({ [profileKey]: updated });
+    syncConfigUI(overlayConfig);
+  });
+}
+
+bindHandCalibration(
+  { x: "hx", y: "hy", size: "hs", rotation: "hr" },
+  "reset-pos-btn",
+  "handAdj",
+  DEFAULT_DRAW_HAND
+);
+
+bindHandCalibration(
+  { x: "nhx", y: "nhy", size: "nhs", rotation: "nhr" },
+  "reset-name-pos-btn",
+  "writingNameHandPosition",
+  DEFAULT_NAME_HAND
+);
+
+function handleSpeedSliderUpdate(event) {
+  const speed = Math.max(0.4, Math.min(3.0, parseFloat(event.target.value) || 0.65));
+  overlayConfig.speedMultiplier = speed;
+  renderSpeedLabel();
+  pushConfigPatch({ speedMultiplier: speed });
+}
+
+$("speed-slider").addEventListener("input", handleSpeedSliderUpdate);
+$("speed-slider").addEventListener("change", handleSpeedSliderUpdate);
+
+$("volume-slider").addEventListener("input", (event) => {
+  const pct = Math.max(0, Math.min(100, Number(event.target.value) || 0));
+  $("volume-value-label").textContent = `${pct}%`;
+  pushConfigPatch({ soundVolume: pct / 100 });
+});
+
+$("sound-toggle-btn").addEventListener("click", () => {
+  const next = !overlayConfig.soundEnabled;
+  $("sound-toggle-btn").textContent = next ? "ASMR: On" : "ASMR: Off";
+  pushConfigPatch({ soundEnabled: next });
+  if (next) {
+    socket.emit("overlay:command", { action: "test-sound" });
+  }
+});
+
+$("test-sound-btn").addEventListener("click", () => {
+  if (!overlayConfig.soundEnabled) {
+    pushConfigPatch({ soundEnabled: true });
+    $("sound-toggle-btn").textContent = "ASMR: On";
+  }
+  socket.emit("overlay:command", { action: "test-sound" });
+});
+
+$("audio-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
+    $("audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushConfigPatch({
+      customAudioUrl: reader.result,
+      customAudioName: file.name
+    });
+    $("audio-status").textContent = `Custom sound: ${file.name} (synced to speed)`;
+    if (overlayConfig.soundEnabled) {
+      socket.emit("overlay:command", { action: "test-sound" });
+    }
+  };
+  reader.onerror = () => {
+    $("audio-status").textContent = "Could not read that audio file. Please try another.";
+  };
+  reader.readAsDataURL(file);
+});
+
+$("reset-audio-btn").addEventListener("click", () => {
+  $("audio-upload").value = "";
+  pushConfigPatch({
+    customAudioUrl: null,
+    customAudioName: null
+  });
+  $("audio-status").textContent = "Using the default drawing pencil sound.";
+});
+
+$("test-writing-sound-btn").addEventListener("click", () => {
+  if (!overlayConfig.soundEnabled) {
+    pushConfigPatch({ soundEnabled: true });
+    $("sound-toggle-btn").textContent = "ASMR: On";
+  }
+  socket.emit("overlay:command", { action: "test-writing-sound" });
+});
+
+$("writing-audio-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
+    $("writing-audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushConfigPatch({
+      customWritingAudioUrl: reader.result,
+      customWritingAudioName: file.name
+    });
+    $("writing-audio-status").textContent = `Custom writing sound: ${file.name} (synced to speed)`;
+    if (overlayConfig.soundEnabled) {
+      socket.emit("overlay:command", { action: "test-writing-sound" });
+    }
+  };
+  reader.onerror = () => {
+    $("writing-audio-status").textContent = "Could not read that audio file. Please try another.";
+  };
+  reader.readAsDataURL(file);
+});
+
+$("reset-writing-audio-btn").addEventListener("click", () => {
+  $("writing-audio-upload").value = "";
+  pushConfigPatch({
+    customWritingAudioUrl: null,
+    customWritingAudioName: null
+  });
+  $("writing-audio-status").textContent = "Using the default writing name sound.";
+});
+
+$("test-paper-sound-btn").addEventListener("click", () => {
+  if (!overlayConfig.soundEnabled) {
+    pushConfigPatch({ soundEnabled: true });
+    $("sound-toggle-btn").textContent = "ASMR: On";
+  }
+  socket.emit("overlay:command", { action: "test-paper-sound" });
+});
+
+$("paper-audio-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
+    $("paper-audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushConfigPatch({
+      customPaperAudioUrl: reader.result,
+      customPaperAudioName: file.name
+    });
+    $("paper-audio-status").textContent = `Custom paper remove sound: ${file.name}`;
+    if (overlayConfig.soundEnabled) {
+      socket.emit("overlay:command", { action: "test-paper-sound" });
+    }
+  };
+  reader.onerror = () => {
+    $("paper-audio-status").textContent = "Could not read that audio file. Please try another.";
+  };
+  reader.readAsDataURL(file);
+});
+
+$("reset-paper-audio-btn").addEventListener("click", () => {
+  $("paper-audio-upload").value = "";
+  pushConfigPatch({
+    customPaperAudioUrl: null,
+    customPaperAudioName: null
+  });
+  $("paper-audio-status").textContent = "Using the default paper remove sound.";
+});
+
+$("pause-animation-btn").addEventListener("click", () => {
+  socket.emit("overlay:command", { action: "pause-toggle" });
+});
+
+$("clear-queue-btn").addEventListener("click", () => {
+  socket.emit("overlay:command", { action: "clear-queue" });
+});
+
+$("background-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    $("background-status").textContent = "Please choose an image file.";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushConfigPatch({
+      customBackgroundUrl: reader.result,
+      customBackgroundName: file.name
+    });
+    $("background-status").textContent = `Background changed: ${file.name}`;
+  };
+  reader.onerror = () => {
+    $("background-status").textContent = "Could not read that image. Please try another file.";
+  };
+  reader.readAsDataURL(file);
+});
+
+$("reset-background-btn").addEventListener("click", () => {
+  $("background-upload").value = "";
+  pushConfigPatch({
+    customBackgroundUrl: null,
+    customBackgroundName: null
+  });
+  $("background-status").textContent = "Using the default workspace background.";
+});
+
+$("custom-hand-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushConfigPatch({ customHandUrl: reader.result });
+    $("reset-hand-btn").classList.remove("hidden");
+  };
+  reader.readAsDataURL(file);
+});
+
+$("reset-hand-btn").addEventListener("click", () => {
+  $("custom-hand-upload").value = "";
+  pushConfigPatch({ customHandUrl: null });
+  $("reset-hand-btn").classList.add("hidden");
+});
+
+function renderOverlayStatus(info) {
+  if (!info) return;
+  lastOverlayStatus = {
+    queueLength: info.queueLength || 0,
+    effectiveSpeed: info.effectiveSpeed || overlayConfig.speedMultiplier,
+    queueBoost: info.queueBoost || 1
+  };
+  renderSpeedLabel();
+  $("overlay-status-label").textContent = info.statusText || "Ready for TikTok Live";
+  $("overlay-status-dot").className = `dot ${info.isDrawing ? "drawing" : "ready"}`;
+  $("queue-badge").textContent = `Queue: ${info.queueLength || 0}`;
+
+  const pauseBtn = $("pause-animation-btn");
+  pauseBtn.disabled = false;
+  pauseBtn.textContent = info.animationPaused ? "Resume live" : "Pause live";
+  pauseBtn.classList.toggle("primary", Boolean(info.animationPaused));
+  pauseBtn.classList.toggle("secondary-btn", !info.animationPaused);
+}
+
+// ---------------------------------------------------------------------------
+// 5. BUILT-IN PROCEDURAL SAMPLE PORTRAITS & SIMULATOR
+// ---------------------------------------------------------------------------
+function createProceduralPortraitDataUrl(variant) {
+  const c = document.createElement("canvas");
+  c.width = 400;
+  c.height = 420;
+  const ctx = c.getContext("2d");
+
+  const bg = ctx.createLinearGradient(0, 0, 400, 420);
+  if (variant === 0) {
+    bg.addColorStop(0, "#f3e5d8");
+    bg.addColorStop(1, "#d6bfa9");
+  } else if (variant === 1) {
+    bg.addColorStop(0, "#dce4ec");
+    bg.addColorStop(1, "#aebdca");
+  } else {
+    bg.addColorStop(0, "#efe1d1");
+    bg.addColorStop(1, "#c9ae93");
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 400, 420);
+
+  ctx.fillStyle = variant === 0 ? "#4a2e1b" : variant === 1 ? "#1e242b" : "#6b341e";
+  ctx.beginPath();
+  if (variant === 0) ctx.ellipse(200, 215, 118, 145, 0, 0, Math.PI * 2);
+  else if (variant === 1) ctx.ellipse(200, 175, 92, 95, 0, 0, Math.PI * 2);
+  else ctx.ellipse(200, 225, 126, 152, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = variant === 0 ? "#8c3b2b" : variant === 1 ? "#293542" : "#2f5d50";
+  ctx.beginPath();
+  ctx.ellipse(200, 415, 145, 95, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = variant === 1 ? "#c68b67" : "#e0a987";
+  ctx.fillRect(172, 275, 56, 70);
+
+  ctx.fillStyle = "rgba(95, 50, 30, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(200, 286, 36, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const skinGrad = ctx.createRadialGradient(182, 185, 18, 200, 205, 115);
+  if (variant === 1) {
+    skinGrad.addColorStop(0, "#e2ab87");
+    skinGrad.addColorStop(1, "#b5744e");
+  } else {
+    skinGrad.addColorStop(0, "#f8d3ba");
+    skinGrad.addColorStop(1, "#d49572");
+  }
+  ctx.fillStyle = skinGrad;
+  ctx.beginPath();
+  ctx.ellipse(200, 205, 78, 98, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(215, 95, 85, 0.22)";
+  ctx.beginPath();
+  ctx.ellipse(160, 222, 18, 11, 0, 0, Math.PI * 2);
+  ctx.ellipse(240, 222, 18, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = variant === 1 ? "#17191c" : "#3b2214";
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(152, 174);
+  ctx.quadraticCurveTo(170, 166, 186, 173);
+  ctx.moveTo(214, 173);
+  ctx.quadraticCurveTo(230, 166, 248, 174);
+  ctx.stroke();
+
+  [170, 230].forEach((ex) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(ex, 190, 14, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = variant === 0 ? "#5c3a21" : variant === 1 ? "#2b241f" : "#3a5a40";
+    ctx.beginPath();
+    ctx.arc(ex, 190, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#111";
+    ctx.beginPath();
+    ctx.arc(ex, 190, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(ex - 2, 188, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#1f1612";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(ex, 191, 14, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+  });
+
+  ctx.strokeStyle = "rgba(130, 75, 48, 0.55)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(198, 192);
+  ctx.lineTo(194, 224);
+  ctx.quadraticCurveTo(200, 230, 207, 224);
+  ctx.stroke();
+
+  ctx.fillStyle = variant === 1 ? "#a85d52" : "#c96862";
+  ctx.beginPath();
+  ctx.moveTo(174, 250);
+  ctx.quadraticCurveTo(200, 243, 226, 250);
+  ctx.quadraticCurveTo(200, 268, 174, 250);
+  ctx.fill();
+
+  ctx.strokeStyle = "#6e2d29";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(176, 251);
+  ctx.quadraticCurveTo(200, 256, 224, 251);
+  ctx.stroke();
+
+  ctx.fillStyle = variant === 0 ? "#3d2414" : variant === 1 ? "#181d24" : "#572815";
+  ctx.beginPath();
+  ctx.moveTo(122, 190);
+  ctx.quadraticCurveTo(135, 102, 205, 102);
+  ctx.quadraticCurveTo(272, 105, 278, 195);
+  ctx.quadraticCurveTo(255, 140, 212, 134);
+  ctx.quadraticCurveTo(155, 138, 122, 190);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(255, 220, 185, 0.28)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(200, 172, 72, Math.PI * 1.15, Math.PI * 1.82);
+  ctx.stroke();
+
+  return c.toDataURL("image/png");
+}
+
+const SAMPLE_PROFILES = [
+  { name: "@Aria_Vibes", category: "medium", src: createProceduralPortraitDataUrl(0) },
+  { name: "@Leo_Creates", category: "viewer", src: createProceduralPortraitDataUrl(1) },
+  { name: "@Maya_Studio", category: "big", src: createProceduralPortraitDataUrl(2) }
+];
+
+function setCategoryUI(category) {
+  const allowed = ["viewer", "small", "medium", "big", "super_big"];
+  selectedCategory = allowed.includes(category) ? category : "medium";
+  if ($("tier-category-select")) {
+    $("tier-category-select").value = selectedCategory;
+  }
+}
+
+function renderSampleSelector() {
+  const grid = $("sample-grid");
+  grid.innerHTML = "";
+  SAMPLE_PROFILES.forEach((item, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isSelected =
+      selectedSampleIdx === idx && !uploadedDataUrl && !$("avatar-url-input").value.trim();
+    btn.className = `sample-card${isSelected ? " selected" : ""}`;
+    btn.innerHTML = `<img src="${item.src}" alt="${escapeHtml(item.name)}"><span>${escapeHtml(item.name)}</span>`;
+    btn.onclick = () => {
+      selectedSampleIdx = idx;
+      uploadedDataUrl = null;
+      $("avatar-url-input").value = "";
+      $("username-input").value = item.name;
+      setCategoryUI(item.category);
+      renderSampleSelector();
+    };
+    grid.appendChild(btn);
+  });
+}
+
+if ($("tier-category-select")) {
+  $("tier-category-select").addEventListener("change", (event) => {
+    setCategoryUI(event.target.value);
+  });
+}
+
+$("file-upload").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    uploadedDataUrl = ev.target.result;
+    $("avatar-url-input").value = "";
+    renderSampleSelector();
+  };
+  reader.readAsDataURL(file);
+});
+
+$("avatar-url-input").addEventListener("input", () => {
+  if ($("avatar-url-input").value.trim()) {
+    uploadedDataUrl = null;
+  }
+  renderSampleSelector();
+});
+
+const SAMPLE_ROSE_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><path d="M60 66 C60 88 58 102 54 112" stroke="#15803d" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M59 86 C42 82 36 72 48 68 C54 66 59 74 59 86 Z" fill="#22c55e" stroke="#14532d" stroke-width="2.5"/><path d="M60 92 C76 88 84 78 72 74 C66 72 60 80 60 92 Z" fill="#22c55e" stroke="#14532d" stroke-width="2.5"/><circle cx="60" cy="46" r="24" fill="#e11d48" stroke="#881337" stroke-width="3"/><path d="M46 44 C48 28 72 28 74 44 C76 58 44 58 46 44 Z" fill="#f43f5e" stroke="#881337" stroke-width="2.5"/><path d="M53 45 C55 36 65 36 67 45 C68 52 52 52 53 45 Z" fill="#fda4af" stroke="#9f1239" stroke-width="2"/></svg>`
+  );
+
+const SAMPLE_HEART_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><path d="M60 100 C24 76 16 48 32 32 C44 20 56 28 60 38 C64 28 76 20 88 32 C104 48 96 76 60 100 Z" fill="#ec4899" stroke="#9d174d" stroke-width="4"/><circle cx="42" cy="44" r="6" fill="#fbcfe8" opacity="0.8"/><path d="M84 22 L87 30 L95 33 L87 36 L84 44 L81 36 L73 33 L81 30 Z" fill="#fbbf24"/></svg>`
+  );
+
+const SAMPLE_GALAXY_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><ellipse cx="60" cy="60" rx="46" ry="18" transform="rotate(-24 60 60)" fill="none" stroke="#a855f7" stroke-width="8"/><circle cx="60" cy="60" r="22" fill="#3b82f6" stroke="#1e3a8a" stroke-width="3"/><circle cx="52" cy="52" r="7" fill="#93c5fd"/><ellipse cx="60" cy="60" rx="46" ry="18" transform="rotate(-24 60 60)" fill="none" stroke="#f472b6" stroke-width="3" stroke-dasharray="10 6"/><circle cx="28" cy="34" r="4" fill="#fbbf24"/><circle cx="92" cy="32" r="3.5" fill="#fbbf24"/><circle cx="88" cy="86" r="4.5" fill="#fbbf24"/></svg>`
+  );
+
+const SAMPLE_CROWN_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><path d="M18 86 L24 38 L46 58 L60 26 L74 58 L96 38 L102 86 Z" fill="#facc15" stroke="#92400e" stroke-width="4" stroke-linejoin="round"/><rect x="18" y="84" width="84" height="14" rx="5" fill="#d97706" stroke="#78350f" stroke-width="3.5"/><circle cx="60" cy="24" r="7" fill="#fef08a" stroke="#92400e" stroke-width="2.5"/><circle cx="24" cy="36" r="5.5" fill="#fef08a" stroke="#92400e" stroke-width="2"/><circle cx="96" cy="36" r="5.5" fill="#fef08a" stroke="#92400e" stroke-width="2"/><circle cx="60" cy="70" r="6" fill="#ef4444"/></svg>`
+  );
+
+const SIM_GIFT_PRESETS = {
+  small: { giftName: "Rose", giftPictureUrl: SAMPLE_ROSE_GIFT, score: 10 },
+  medium: { giftName: "Hand Hearts", giftPictureUrl: SAMPLE_HEART_GIFT, score: 299 },
+  big: { giftName: "Galaxy", giftPictureUrl: SAMPLE_GALAXY_GIFT, score: 1000 },
+  super_big: { giftName: "Interstellar Crown", giftPictureUrl: SAMPLE_CROWN_GIFT, score: 10000 }
+};
+
+function emitSimulatedPerson({ username, userId, avatarUrl, category }) {
+  if (category === "viewer") {
+    socket.emit("simulate:event", {
+      type: "join",
+      data: { username, userId, avatarUrl }
+    });
+    return;
+  }
+  const preset = SIM_GIFT_PRESETS[category] || SIM_GIFT_PRESETS.small;
+  socket.emit("simulate:event", {
+    type: "gift",
+    data: {
+      username,
+      userId,
+      avatarUrl,
+      giftCategory: category,
+      giftName: preset.giftName,
+      giftPictureUrl: preset.giftPictureUrl,
+      quantity: 1,
+      score: preset.score
+    }
+  });
+}
+
+$("draw-now-btn").onclick = () => {
+  const customUrl = $("avatar-url-input").value.trim();
+  const avatarUrl = customUrl || uploadedDataUrl || SAMPLE_PROFILES[selectedSampleIdx].src;
+  const rawName = ($("username-input").value.trim() || "@Aria_Vibes").replace(/^@/, "");
+  emitSimulatedPerson({
+    username: rawName,
+    userId: rawName.toLowerCase(),
+    avatarUrl,
+    category: selectedCategory
+  });
+};
+
+$("simulate-burst-btn").onclick = () => {
+  emitSimulatedPerson({
+    username: "Leo_Creates",
+    userId: "leo_creates",
+    avatarUrl: SAMPLE_PROFILES[1].src,
+    category: "viewer"
+  });
+  emitSimulatedPerson({
+    username: "Maya_Studio",
+    userId: "maya_studio",
+    avatarUrl: SAMPLE_PROFILES[2].src,
+    category: "small"
+  });
+  emitSimulatedPerson({
+    username: "Aria_Vibes_VIP",
+    userId: "aria_vibes_vip",
+    avatarUrl: SAMPLE_PROFILES[0].src,
+    category: "big"
+  });
+};
+
+$("simulate-five-btn").onclick = () => {
+  const mode = $("simulate-five-type")?.value || "all_tiers";
+  const people = [
+    { username: "Leo_Creates", userId: "leo_creates", avatarUrl: SAMPLE_PROFILES[1].src },
+    { username: "Maya_Studio", userId: "maya_studio", avatarUrl: SAMPLE_PROFILES[2].src },
+    { username: "Noah_Sketch", userId: "noah_sketch", avatarUrl: SAMPLE_PROFILES[0].src },
+    { username: "Aria_Vibes_VIP", userId: "aria_vibes_vip", avatarUrl: SAMPLE_PROFILES[0].src },
+    { username: "Luna_Legend", userId: "luna_legend", avatarUrl: SAMPLE_PROFILES[2].src }
+  ];
+  const allTierOrder = ["viewer", "small", "medium", "big", "super_big"];
+
+  people.forEach((person, idx) => {
+    const category = mode === "all_tiers" ? allTierOrder[idx] : mode;
+    emitSimulatedPerson({
+      username: person.username,
+      userId: person.userId,
+      avatarUrl: person.avatarUrl,
+      category
+    });
+  });
+};
+
+function getSelectedSimUser() {
+  const customUrl = $("avatar-url-input").value.trim();
+  const avatarUrl = customUrl || uploadedDataUrl || SAMPLE_PROFILES[selectedSampleIdx].src;
+  const rawName = ($("username-input").value.trim() || "@Aria_Vibes").replace(/^@/, "");
+  return {
+    username: rawName,
+    userId: rawName.toLowerCase(),
+    avatarUrl
+  };
+}
+
+$("simulate-like-btn").onclick = () => {
+  const user = getSelectedSimUser();
+  socket.emit("simulate:event", {
+    type: "like",
+    data: {
+      ...user,
+      likeCount: 15
+    }
+  });
+};
+
+$("simulate-chat-btn").onclick = () => {
+  const user = getSelectedSimUser();
+  socket.emit("simulate:event", {
+    type: "chat",
+    data: {
+      ...user,
+      comment: "¡Qué tuanis el dibujo! 🔥"
+    }
+  });
+};
+
+$("simulate-share-btn").onclick = () => {
+  const user = getSelectedSimUser();
+  socket.emit("simulate:event", {
+    type: "share",
+    data: user
+  });
+};
+
+$("end-round-award-btn").onclick = () => {
+  socket.emit("leaderboard:reset", { awardTop3: true });
+};
+
+$("test-top3-sound-btn").onclick = () => {
+  if (!overlayConfig.soundEnabled) {
+    pushConfigPatch({ soundEnabled: true });
+    $("sound-toggle-btn").textContent = "ASMR: On";
+  }
+  socket.emit("overlay:command", { action: "test-top3-sound" });
+};
+
+$("reset-leaderboard-btn").onclick = () => {
+  socket.emit("leaderboard:reset", { awardTop3: false });
+};
+
+$("reset").onclick = () => {
+  if (confirm("Reset all joins, gifts, and event history?")) {
+    socket.emit("reset:state");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 6. TABLES & EVENT MONITOR
+// ---------------------------------------------------------------------------
+function makeFallbackAvatar(username) {
+  const clean = String(username || "I").trim() || "I";
+  const initial = clean.slice(0, 1).toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  }
+  const color = AVATAR_COLORS[hash % AVATAR_COLORS.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="${color}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="60" font-weight="700">${initial}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
+}
+
+function formatTime(ts) {
+  try {
+    return new Date(ts || Date.now()).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  } catch {
+    return "";
+  }
+}
+
+function formatEvent(event) {
+  switch (event.type) {
+    case "join":
+      return `${event.viewer?.username || "Guest"} joined (B&W sketch)`;
+    case "like":
+      return `${event.viewer?.username || "Guest"} sent ${event.likeCount || 1} likes (+${Number(event.points || 0).toLocaleString()} pts)`;
+    case "chat":
+      return `${event.viewer?.username || "Guest"} commented${event.comment ? ` "${event.comment}"` : ""} (+${Number(event.points || 0).toLocaleString()} pts)`;
+    case "share":
+      return `${event.viewer?.username || "Guest"} shared the LIVE (+${Number(event.points || 0).toLocaleString()} pts)`;
+    case "top3_reward":
+      return `🏆 Top #${event.rank || 1} ${event.viewer?.username || "Guest"} (${Number(event.points || 0).toLocaleString()} pts) rewarded to ${event.categoryLabel || "Broderes"}!`;
+    case "gift": {
+      const catLabel = event.gift?.categoryLabel || "Gift";
+      return `[${catLabel}] ${event.viewer?.username || "Guest"} sent ${event.gift?.quantity || 1} × ${event.gift?.name || "Gift"} (${Number(event.gift?.score || 0).toLocaleString()} coins)`;
+    }
+    case "system":
+      return event.message || "System update";
+    default:
+      return `${event.type}`;
+  }
+}
+
+function renderAvatar(avatarUrl, username) {
+  const src = avatarUrl || makeFallbackAvatar(username);
+  return `<img class="avatar-thumb" src="${escapeHtml(src)}" alt="" loading="lazy">`;
+}
+
+function renderEventFeed() {
+  const feed = $("event-feed");
+  if (!eventHistory.length) {
+    feed.className = "event-feed empty";
+    feed.textContent = "No events yet.";
+    return;
+  }
+
+  feed.className = "event-feed";
+  feed.innerHTML = eventHistory
+    .slice(0, 60)
+    .map(
+      (ev) =>
+        `<div class="event-row type-${escapeHtml(ev.type)}"><span class="event-time">${escapeHtml(formatTime(ev.at))}</span><span class="event-text">${escapeHtml(formatEvent(ev))}</span></div>`
+    )
+    .join("");
+}
+
+// ---------------------------------------------------------------------------
+// 7. SOCKET.IO SYNC
+// ---------------------------------------------------------------------------
+socket.on("connect", () => {
+  $("server-pill").className = "pill connected";
+  $("server-pill").textContent = "Server: connected";
+  socket.emit("request:state");
+
+  const savedCal = loadSavedCalibration();
+  if (savedCal) {
+    socket.emit("overlay:config:update", savedCal);
+  }
+});
+
+socket.on("disconnect", () => {
+  $("server-pill").className = "pill disconnected";
+  $("server-pill").textContent = "Server: disconnected";
+});
+
+socket.on("tiktok:status", (info) => renderTikTokStatus(info));
+socket.on("overlay:config", (cfg) => syncConfigUI(cfg));
+socket.on("overlay:status", (info) => renderOverlayStatus(info));
+
+socket.on("events:history", (history) => {
+  eventHistory = Array.isArray(history) ? history : [];
+  renderEventFeed();
+});
+
+socket.on("live:event", (event) => {
+  eventHistory.unshift(event);
+  if (eventHistory.length > 80) eventHistory = eventHistory.slice(0, 80);
+  renderEventFeed();
+});
+
+socket.on("state:update", (state) => {
+  const joins = state.joins || [];
+  const gifters = state.gifters || [];
+
+  $("viewer-count").textContent = state.viewerCount || 0;
+  $("join-count").textContent = joins.length;
+  $("gifter-count").textContent = gifters.length;
+
+  $("join-table").className = "table" + (joins.length ? "" : " empty");
+  $("join-table").innerHTML = joins.length
+    ? '<div class="table-row head join-row"><span>Viewer</span><span>Joined</span></div>' +
+      joins
+        .slice(0, 12)
+        .map(
+          (j) =>
+            `<div class="table-row join-row"><span class="user-cell">${renderAvatar(j.avatarUrl, j.username)}<span>${escapeHtml(j.username)}</span></span><span class="muted">${escapeHtml(formatTime(j.joinedAt))}</span></div>`
+        )
+        .join("")
+    : "No joins yet.";
+
+  $("gifter-table").className = "table" + (gifters.length ? "" : " empty");
+  $("gifter-table").innerHTML = gifters.length
+    ? '<div class="table-row head"><span>Gifter</span><span>Gifts</span><span>Points</span></div>' +
+      gifters
+        .map(
+          (g) =>
+            `<div class="table-row"><span class="user-cell">${renderAvatar(g.avatarUrl, g.username)}<span>${escapeHtml(g.username)}</span></span><span>${g.gifts}</span><span>${Number(g.score).toLocaleString()}</span></div>`
+        )
+        .join("")
+    : "No gifts yet.";
+});
+
+// Initial UI setup
+renderSampleSelector();
+setCategoryUI("medium");

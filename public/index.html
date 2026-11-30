@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mystic Live Scroll · Overlay 9:16</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="overlay-page">
+  <div id="stage-container" aria-label="Portrait drawing overlay stage">
+    <!-- Layer 1: Photographic artist workspace background -->
+    <img id="desk-photo-bg" src="/assets/desk-bg.jpg" alt="" />
+    <canvas id="desk-bg-canvas" width="540" height="960" aria-hidden="true"></canvas>
+    <div id="desk-shimmer" aria-hidden="true"></div>
+
+    <!-- Layer 1.5: Top Recent Gifters Stack (up to 5, stays 2 minutes each) -->
+    <div id="top-gifters-rack" aria-label="Recent gifters"></div>
+
+    <!-- Layer 2: Animated Ivory Paper Sheet -->
+    <div id="paper-sheet">
+      <div id="paper-tier-frame" aria-hidden="true"></div>
+      <div id="paper-tier-badge" class="hidden" aria-hidden="true"></div>
+      <div id="paper-crown-seal" class="hidden" aria-hidden="true">👑</div>
+      <!-- Layer 3: Portrait Canvas -->
+      <div id="portrait-stage-box">
+        <canvas id="portrait-canvas" width="420" height="445"></canvas>
+        <!-- Gift Sketch + "Gracias ;D" Note (Color / Gift tier only) -->
+        <div id="gift-sketch-note" class="hidden" aria-hidden="true">
+          <canvas id="gift-sketch-canvas" width="120" height="120"></canvas>
+          <div id="gift-gracias-mask">
+            <span id="gift-gracias-text">Gracias ;D</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Layer 4: Handwritten @username Signature -->
+      <div id="signature-wrapper">
+        <div id="signature-reveal-mask">
+          <span id="signature-text"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Layer 4.5: Elegant Right-Side Top 10 Leaderboard -->
+    <aside id="leaderboard-panel" aria-label="Live Top 10 Leaderboard">
+      <div class="lb-header">
+        <div class="lb-title-row">
+          <span class="lb-crown" aria-hidden="true">✦</span>
+          <h2 class="lb-title">TOP 10</h2>
+          <span class="lb-crown" aria-hidden="true">✦</span>
+        </div>
+        <div class="lb-timer-pill" title="Leaderboard resets every 3 minutes">
+          <span class="lb-timer-dot"></span>
+          <span id="lb-countdown">03:00</span>
+        </div>
+      </div>
+      <div id="leaderboard-scroll">
+        <ol id="leaderboard-list">
+          <li class="lb-empty">Entra al live y da likes para subir al Top ✨</li>
+        </ol>
+      </div>
+      <div class="lb-footer">❤️ Likes · 💬 Chat · 🔗 Share</div>
+    </aside>
+
+    <!-- Layer 5: Photorealistic Artist Hand & Pencil Rig -->
+    <div id="artist-hand-rig">
+      <canvas id="hand-render-canvas" width="640" height="640"></canvas>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>

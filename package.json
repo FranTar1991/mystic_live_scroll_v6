@@ -1,0 +1,24 @@
+{
+  "name": "mystic-live-scroll",
+  "version": "6.1.0",
+  "description": "Desktop TikTok LIVE event overlay with wind-shaped parchment, feather-quill writing, viewer likes, gifter leaderboard, and on-demand TikTok connection.",
+  "main": "src/electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "tiktok-live-connector": "^2.5.0"
+  },
+  "devDependencies": {
+    "electron": "^34.2.0"
+  },
+  "overrides": {
+    "extract-zip": {
+      "yauzl": "3.3.1"
+    }
+  }
+}

@@ -1,0 +1,1934 @@
+(function () {
+  function bootOverlay() {
+    const socket = io();
+
+    const stageContainer = document.getElementById("stage-container");
+    const topGiftersRack = document.getElementById("top-gifters-rack");
+    const leaderboardPanel = document.getElementById("leaderboard-panel");
+    const leaderboardScroll = document.getElementById("leaderboard-scroll");
+    const leaderboardList = document.getElementById("leaderboard-list");
+    const leaderboardCountdown = document.getElementById("lb-countdown");
+    const leaderboardTimerPill = leaderboardCountdown?.parentElement || null;
+    const deskPhotoBg = document.getElementById("desk-photo-bg");
+    const deskShimmer = document.getElementById("desk-shimmer");
+    const paperSheet = document.getElementById("paper-sheet");
+    const paperTierBadge = document.getElementById("paper-tier-badge");
+    const paperCrownSeal = document.getElementById("paper-crown-seal");
+    const portraitCanvas = document.getElementById("portrait-canvas");
+    const portraitCtx = portraitCanvas.getContext("2d");
+    const giftSketchNote = document.getElementById("gift-sketch-note");
+    const giftSketchCanvas = document.getElementById("gift-sketch-canvas");
+    const giftSketchCtx = giftSketchCanvas.getContext("2d");
+    const giftGraciasMask = document.getElementById("gift-gracias-mask");
+    const giftGraciasText = document.getElementById("gift-gracias-text");
+    const signatureRevealMask = document.getElementById("signature-reveal-mask");
+    const signatureText = document.getElementById("signature-text");
+    const handRig = document.getElementById("artist-hand-rig");
+    const handRenderCanvas = document.getElementById("hand-render-canvas");
+    const handCtx = handRenderCanvas.getContext("2d");
+
+    const TOP_GIFTER_TTL_MS = 2 * 60 * 1000;
+    const SUPER_BIG_PIN_TTL_MS = 10 * 60 * 1000;
+    const VISIBLE_TOP_GIFTERS = 5;
+    const MAX_TOP_GIFTERS = 25;
+    const topGifters = [];
+
+    const GIFT_TIERS = {
+      viewer: {
+        category: "viewer",
+        priority: 0,
+        label: "Viewer (B&W)",
+        badgeText: "",
+        isGift: false,
+        portraitUnits: 5600,
+        holdMs: 0,
+        signatureSuffix: "",
+        signatureClass: ""
+      },
+      small: {
+        category: "small",
+        priority: 1,
+        label: "Broderes",
+        badgeText: "BRODERES",
+        isGift: true,
+        portraitUnits: 5600,
+        holdMs: 3000,
+        signatureSuffix: "",
+        signatureClass: "color-tier"
+      },
+      medium: {
+        category: "medium",
+        priority: 2,
+        label: "Los Tuanis",
+        badgeText: "LOS TUANIS ✦",
+        isGift: true,
+        portraitUnits: 7000,
+        holdMs: 3500,
+        signatureSuffix: " ♥",
+        signatureClass: "color-tier"
+      },
+      big: {
+        category: "big",
+        priority: 3,
+        label: "Super Tuanis",
+        badgeText: "SUPER TUANIS ★",
+        isGift: true,
+        portraitUnits: 7400,
+        holdMs: 6000,
+        signatureSuffix: " ★",
+        signatureClass: "signature-gold"
+      },
+      super_big: {
+        category: "super_big",
+        priority: 4,
+        label: "Las Bestias",
+        badgeText: "LAS BESTIAS 👑",
+        isGift: true,
+        portraitUnits: 8000,
+        holdMs: 7000,
+        signatureSuffix: " ✦",
+        signatureClass: "signature-super-gold"
+      }
+    };
+
+    function resolveGiftTier({ giftCategory, coins, tier } = {}) {
+      const normalized = String(giftCategory || "").trim().toLowerCase();
+      if (normalized && GIFT_TIERS[normalized]) {
+        return GIFT_TIERS[normalized];
+      }
+      const numCoins = Number(coins);
+      if (Number.isFinite(numCoins) && numCoins > 0) {
+        if (numCoins >= 5000) return GIFT_TIERS.super_big;
+        if (numCoins >= 1000) return GIFT_TIERS.big;
+        if (numCoins >= 100) return GIFT_TIERS.medium;
+        return GIFT_TIERS.small;
+      }
+      if (tier === "color") return GIFT_TIERS.small;
+      return GIFT_TIERS.viewer;
+    }
+
+    const DEFAULT_DESK_BG = "/assets/desk-bg.jpg";
+    const DEFAULT_HAND_SRC = "/assets/artist-hand.png";
+    const DEFAULT_DRAWING_AUDIO_SRC = "/assets/pencil-asmr.wav";
+    const DEFAULT_WRITING_AUDIO_SRC = "/assets/writing-name-asmr.wav";
+    const DEFAULT_PAPER_REMOVE_AUDIO_SRC = "/assets/paper-remove.mp3";
+    const GIFT_DISPLAY_HOLD_MS = 3000;
+    const BASE_DRAW_SPEED = 0.65;
+    const HAND_TIP_X = 27;
+    const HAND_TIP_Y = 297;
+
+    const state = {
+      queue: [],
+      isBusy: false,
+      hasActiveSheet: false,
+      activeTier: "color",
+      customHandImage: null,
+      customHandSrc: null,
+      customAudioSrc: null,
+      customWritingAudioSrc: null,
+      customPaperAudioSrc: null,
+      speedMultiplier: BASE_DRAW_SPEED,
+      soundEnabled: true,
+      soundVolume: 0.65,
+      handPos: { x: 320, y: 520 },
+      handAdj: { dx: 61, dy: 20, scale: 1.09, rot: 7 },
+      writingNameHandPosition: { dx: 10, dy: 11, scale: 1.09, rot: 7 },
+      handTilt: 0,
+      animationPhase: "idle",
+      activeRaf: null,
+      animationRunning: false,
+      animationPaused: false,
+      statusText: "Ready for TikTok Live",
+      isDrawing: false
+    };
+
+    function getQueueSpeedBoost() {
+      const pending = state.queue.length;
+      if (pending <= 2) return 1;
+      return Math.min(3.2, 1 + (pending - 2) * 0.14);
+    }
+
+    function getEffectiveDrawSpeed() {
+      const base = Math.max(0.4, Math.min(3.0, Number(state.speedMultiplier) || BASE_DRAW_SPEED));
+      return Math.min(4.2, base * getQueueSpeedBoost());
+    }
+
+    function reportStatus(statusText, isDrawing) {
+      if (statusText !== undefined) state.statusText = statusText;
+      if (isDrawing !== undefined) state.isDrawing = Boolean(isDrawing);
+      socket.emit("overlay:status:report", {
+        statusText: state.statusText,
+        isDrawing: state.isDrawing,
+        queueLength: state.queue.length,
+        effectiveSpeed: Number(getEffectiveDrawSpeed().toFixed(2)),
+        queueBoost: Number(getQueueSpeedBoost().toFixed(2)),
+        animationRunning: state.animationRunning,
+        animationPaused: state.animationPaused
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // 1. FALLBACK PROCEDURAL PORTRAIT (when a viewer has no avatar or fails)
+    // -----------------------------------------------------------------------
+    function createFallbackPortraitDataUrl(variant) {
+      const c = document.createElement("canvas");
+      c.width = 400;
+      c.height = 420;
+      const ctx = c.getContext("2d");
+
+      const bg = ctx.createLinearGradient(0, 0, 400, 420);
+      if (variant === 0) {
+        bg.addColorStop(0, "#f3e5d8");
+        bg.addColorStop(1, "#d6bfa9");
+      } else if (variant === 1) {
+        bg.addColorStop(0, "#dce4ec");
+        bg.addColorStop(1, "#aebdca");
+      } else {
+        bg.addColorStop(0, "#efe1d1");
+        bg.addColorStop(1, "#c9ae93");
+      }
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 400, 420);
+
+      ctx.fillStyle = variant === 0 ? "#4a2e1b" : variant === 1 ? "#1e242b" : "#6b341e";
+      ctx.beginPath();
+      if (variant === 0) ctx.ellipse(200, 215, 118, 145, 0, 0, Math.PI * 2);
+      else if (variant === 1) ctx.ellipse(200, 175, 92, 95, 0, 0, Math.PI * 2);
+      else ctx.ellipse(200, 225, 126, 152, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = variant === 0 ? "#8c3b2b" : variant === 1 ? "#293542" : "#2f5d50";
+      ctx.beginPath();
+      ctx.ellipse(200, 415, 145, 95, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = variant === 1 ? "#c68b67" : "#e0a987";
+      ctx.fillRect(172, 275, 56, 70);
+
+      ctx.fillStyle = "rgba(95, 50, 30, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(200, 286, 36, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const skinGrad = ctx.createRadialGradient(182, 185, 18, 200, 205, 115);
+      if (variant === 1) {
+        skinGrad.addColorStop(0, "#e2ab87");
+        skinGrad.addColorStop(1, "#b5744e");
+      } else {
+        skinGrad.addColorStop(0, "#f8d3ba");
+        skinGrad.addColorStop(1, "#d49572");
+      }
+      ctx.fillStyle = skinGrad;
+      ctx.beginPath();
+      ctx.ellipse(200, 205, 78, 98, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(215, 95, 85, 0.22)";
+      ctx.beginPath();
+      ctx.ellipse(160, 222, 18, 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(240, 222, 18, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = variant === 1 ? "#17191c" : "#3b2214";
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(152, 174);
+      ctx.quadraticCurveTo(170, 166, 186, 173);
+      ctx.moveTo(214, 173);
+      ctx.quadraticCurveTo(230, 166, 248, 174);
+      ctx.stroke();
+
+      [170, 230].forEach((ex) => {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.ellipse(ex, 190, 14, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = variant === 0 ? "#5c3a21" : variant === 1 ? "#2b241f" : "#3a5a40";
+        ctx.beginPath();
+        ctx.arc(ex, 190, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#111";
+        ctx.beginPath();
+        ctx.arc(ex, 190, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(ex - 2, 188, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#1f1612";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(ex, 191, 14, Math.PI * 1.12, Math.PI * 1.88);
+        ctx.stroke();
+      });
+
+      ctx.strokeStyle = "rgba(130, 75, 48, 0.55)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(198, 192);
+      ctx.lineTo(194, 224);
+      ctx.quadraticCurveTo(200, 230, 207, 224);
+      ctx.stroke();
+
+      ctx.fillStyle = variant === 1 ? "#a85d52" : "#c96862";
+      ctx.beginPath();
+      ctx.moveTo(174, 250);
+      ctx.quadraticCurveTo(200, 243, 226, 250);
+      ctx.quadraticCurveTo(200, 268, 174, 250);
+      ctx.fill();
+
+      ctx.strokeStyle = "#6e2d29";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(176, 251);
+      ctx.quadraticCurveTo(200, 256, 224, 251);
+      ctx.stroke();
+
+      ctx.fillStyle = variant === 0 ? "#3d2414" : variant === 1 ? "#181d24" : "#572815";
+      ctx.beginPath();
+      ctx.moveTo(122, 190);
+      ctx.quadraticCurveTo(135, 102, 205, 102);
+      ctx.quadraticCurveTo(272, 105, 278, 195);
+      ctx.quadraticCurveTo(255, 140, 212, 134);
+      ctx.quadraticCurveTo(155, 138, 122, 190);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(255, 220, 185, 0.28)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(200, 172, 72, Math.PI * 1.15, Math.PI * 1.82);
+      ctx.stroke();
+
+      return c.toDataURL("image/png");
+    }
+
+    const FALLBACK_PORTRAIT = createFallbackPortraitDataUrl(0);
+
+    // -----------------------------------------------------------------------
+    // 1B. TOP GIFTERS STACK (up to 5 small avatars, 2 minutes each)
+    // -----------------------------------------------------------------------
+    function resolveMediaUrl(url) {
+      if (!url || typeof url !== "string") return null;
+      const trimmed = url.trim();
+      if (!trimmed) return null;
+      if (/^https?:\/\//i.test(trimmed)) {
+        return `/api/avatar-proxy?url=${encodeURIComponent(trimmed)}`;
+      }
+      return trimmed;
+    }
+
+    function makeInitialAvatarSvg(username) {
+      const clean = String(username || "G").replace(/^@/, "").trim() || "G";
+      const initial = clean.slice(0, 1).toUpperCase();
+      const palette = ["#d97706", "#db2777", "#7c3aed", "#0284c7", "#059669", "#dc2626"];
+      let hash = 0;
+      for (let i = 0; i < clean.length; i++) hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+      const bg = palette[hash % palette.length];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="60" font-weight="700">${initial}</text></svg>`;
+      return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    }
+
+    function createFallbackGiftDataUrl() {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+        <g transform="translate(60 62)">
+          <rect x="-32" y="-12" width="64" height="46" rx="7" fill="#f43f5e" stroke="#7f1d1d" stroke-width="4"/>
+          <rect x="-36" y="-26" width="72" height="18" rx="5" fill="#fb7185" stroke="#7f1d1d" stroke-width="4"/>
+          <rect x="-7" y="-26" width="14" height="60" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+          <path d="M0 -26 C-18 -46 -34 -34 -16 -24 Z" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+          <path d="M0 -26 C18 -46 34 -34 16 -24 Z" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+        </g>
+      </svg>`;
+      return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    }
+
+    const FALLBACK_GIFT_IMAGE = createFallbackGiftDataUrl();
+
+    function createTopRankTrophySvg(rank) {
+      const palette =
+        rank === 1
+          ? { fill: "#facc15", stroke: "#92400e", text: "#78350f" }
+          : rank === 2
+            ? { fill: "#e2e8f0", stroke: "#475569", text: "#1e293b" }
+            : { fill: "#fdba74", stroke: "#9a3412", text: "#7c2d12" };
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+        <path d="M36 26 H84 V56 C84 72 72 82 60 82 C48 82 36 72 36 56 Z" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="4"/>
+        <path d="M36 34 H22 C22 50 28 58 36 58" fill="none" stroke="${palette.stroke}" stroke-width="4" stroke-linecap="round"/>
+        <path d="M84 34 H98 C98 50 92 58 84 58" fill="none" stroke="${palette.stroke}" stroke-width="4" stroke-linecap="round"/>
+        <rect x="53" y="82" width="14" height="14" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="3.5"/>
+        <rect x="38" y="96" width="44" height="10" rx="4" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="3.5"/>
+        <text x="60" y="61" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="800" fill="${palette.text}">#${rank}</text>
+      </svg>`;
+      return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    }
+
+    function buildGifterChipElement(item) {
+      const chip = document.createElement("div");
+      chip.className = "gifter-chip";
+      if (item.category === "big") chip.classList.add("tier-big");
+      if (item.pinned || item.category === "super_big") chip.classList.add("super-big-pinned");
+      chip.dataset.key = item.key;
+
+      const wrap = document.createElement("div");
+      wrap.className = "gifter-avatar-wrap";
+
+      if (item.pinned || item.category === "super_big") {
+        const crown = document.createElement("span");
+        crown.className = "gifter-crown-pin";
+        crown.textContent = "👑";
+        crown.setAttribute("aria-hidden", "true");
+        wrap.appendChild(crown);
+      }
+
+      const img = document.createElement("img");
+      img.className = "gifter-avatar-img";
+      img.alt = item.username;
+      img.src = item.avatarSrc || makeInitialAvatarSvg(item.username);
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = makeInitialAvatarSvg(item.username);
+      };
+      wrap.appendChild(img);
+
+      const label = document.createElement("span");
+      label.className = "gifter-chip-name";
+      label.textContent = item.username.startsWith("@") ? item.username : `@${item.username}`;
+
+      chip.append(wrap);
+
+      if (item.giftBadgeSrc) {
+        const giftWrap = document.createElement("div");
+        giftWrap.className = "gifter-gift-wrap";
+        const badge = document.createElement("img");
+        badge.className = "gifter-gift-badge";
+        badge.alt = item.giftName || "Gift";
+        badge.src = item.giftBadgeSrc;
+        badge.onerror = () => giftWrap.remove();
+        giftWrap.appendChild(badge);
+        chip.append(giftWrap);
+      }
+
+      chip.append(label);
+      return chip;
+    }
+
+    function renderTopGiftersRack() {
+      if (!topGiftersRack) return;
+      topGiftersRack.innerHTML = "";
+      if (topGifters.length === 0) {
+        topGiftersRack.classList.remove("is-carousel");
+        return;
+      }
+
+      const useCarousel = topGifters.length > VISIBLE_TOP_GIFTERS;
+      topGiftersRack.classList.toggle("is-carousel", useCarousel);
+
+      const track = document.createElement("div");
+      track.className = "gifters-track";
+
+      const group1 = document.createElement("div");
+      group1.className = "gifters-group";
+      topGifters.forEach((item) => group1.appendChild(buildGifterChipElement(item)));
+      track.appendChild(group1);
+
+      if (useCarousel) {
+        const durationSec = Math.max(12, topGifters.length * 2.6);
+        track.style.setProperty("--carousel-duration", `${durationSec.toFixed(1)}s`);
+        const group2 = document.createElement("div");
+        group2.className = "gifters-group";
+        group2.setAttribute("aria-hidden", "true");
+        topGifters.forEach((item) => group2.appendChild(buildGifterChipElement(item)));
+        track.appendChild(group2);
+      }
+
+      topGiftersRack.appendChild(track);
+    }
+
+    function removeTopGifter(key) {
+      const idx = topGifters.findIndex((g) => g.key === key);
+      if (idx === -1) return;
+      const [removed] = topGifters.splice(idx, 1);
+      if (removed && removed.timerId) clearTimeout(removed.timerId);
+
+      const chip = topGiftersRack?.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      if (chip) {
+        chip.classList.add("leaving");
+        setTimeout(() => renderTopGiftersRack(), 380);
+      } else {
+        renderTopGiftersRack();
+      }
+    }
+
+    function pushTopGifter({ userId, username, avatarUrl, giftPictureUrl, category = "small", giftName = "" }) {
+      const cleanUser = String(username || "Gifter").replace(/^@/, "").trim() || "Gifter";
+      const key = String(userId || cleanUser).toLowerCase();
+      const isSuperBig = category === "super_big";
+      const ttlMs = isSuperBig ? SUPER_BIG_PIN_TTL_MS : TOP_GIFTER_TTL_MS;
+
+      const existingIdx = topGifters.findIndex((g) => g.key === key);
+      let wasPinned = false;
+      if (existingIdx !== -1) {
+        const [existing] = topGifters.splice(existingIdx, 1);
+        wasPinned = Boolean(existing.pinned);
+        if (existing.timerId) clearTimeout(existing.timerId);
+      }
+
+      while (topGifters.length >= MAX_TOP_GIFTERS) {
+        // Evict the oldest non-pinned gifter first so Super Big badges stay pinned on screen
+        let evictIdx = -1;
+        for (let i = topGifters.length - 1; i >= 0; i--) {
+          if (!topGifters[i].pinned) {
+            evictIdx = i;
+            break;
+          }
+        }
+        const [oldest] =
+          evictIdx !== -1 ? topGifters.splice(evictIdx, 1) : [topGifters.pop()];
+        if (oldest && oldest.timerId) clearTimeout(oldest.timerId);
+      }
+
+      const pinned = isSuperBig || wasPinned;
+      const entry = {
+        key,
+        username: cleanUser,
+        category: pinned ? "super_big" : category,
+        pinned,
+        giftName,
+        avatarSrc: resolveMediaUrl(avatarUrl) || makeInitialAvatarSvg(cleanUser),
+        giftBadgeSrc: resolveMediaUrl(giftPictureUrl) || FALLBACK_GIFT_IMAGE,
+        expiresAt: Date.now() + ttlMs,
+        timerId: setTimeout(() => removeTopGifter(key), ttlMs)
+      };
+
+      if (pinned) {
+        topGifters.unshift(entry);
+      } else {
+        const firstUnpinned = topGifters.findIndex((g) => !g.pinned);
+        if (firstUnpinned === -1) topGifters.push(entry);
+        else topGifters.splice(firstUnpinned, 0, entry);
+      }
+      renderTopGiftersRack();
+    }
+
+    // -----------------------------------------------------------------------
+    // 1C. RIGHT-SIDE TOP 10 LEADERBOARD + 3-MIN COUNTDOWN + TOP 3 CHIME
+    // -----------------------------------------------------------------------
+    let lbAudioCtx = null;
+    let lbMasterGain = null;
+    let leaderboardResetAt = Date.now() + 3 * 60 * 1000;
+    let leaderboardServerOffset = 0;
+
+    function ensureLbAudio() {
+      try {
+        if (!lbAudioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return false;
+          lbAudioCtx = new Ctx();
+          const comp = lbAudioCtx.createDynamicsCompressor();
+          lbMasterGain = lbAudioCtx.createGain();
+          lbMasterGain.gain.value = Math.max(0.15, Math.min(1, Number(state.soundVolume) || 0.65));
+          lbMasterGain.connect(comp);
+          comp.connect(lbAudioCtx.destination);
+        }
+        if (lbAudioCtx.state === "suspended") {
+          lbAudioCtx.resume().catch(() => {});
+        }
+        if (lbMasterGain) {
+          lbMasterGain.gain.value = Math.max(0.1, Math.min(1, Number(state.soundVolume) || 0.65));
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function playWarmBellNote(freq, delaySec, durationSec, peakGain) {
+      if (!lbAudioCtx || !lbMasterGain) return;
+      const now = lbAudioCtx.currentTime + delaySec;
+
+      const osc1 = lbAudioCtx.createOscillator();
+      const osc2 = lbAudioCtx.createOscillator();
+      const osc3 = lbAudioCtx.createOscillator();
+      const env = lbAudioCtx.createGain();
+      const g2 = lbAudioCtx.createGain();
+      const g3 = lbAudioCtx.createGain();
+
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(freq, now);
+      osc2.type = "triangle";
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      osc3.type = "sine";
+      osc3.frequency.setValueAtTime(freq * 3.005, now);
+
+      g2.gain.value = 0.24;
+      g3.gain.value = 0.08;
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peakGain, now + 0.014);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+      osc1.connect(env);
+      osc2.connect(g2);
+      g2.connect(env);
+      osc3.connect(g3);
+      g3.connect(env);
+      env.connect(lbMasterGain);
+
+      osc1.start(now);
+      osc2.start(now);
+      osc3.start(now);
+      osc1.stop(now + durationSec + 0.05);
+      osc2.stop(now + durationSec + 0.05);
+      osc3.stop(now + durationSec + 0.05);
+    }
+
+    function playSuperBigChime() {
+      if (!state.soundEnabled) return;
+      if (!ensureLbAudio()) return;
+      // Rich celebratory ascending harp/crown arpeggio
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+      notes.forEach((f, i) => playWarmBellNote(f, i * 0.068, 1.35 + i * 0.09, 0.24));
+    }
+
+    function triggerSuperBigCelebration() {
+      playSuperBigChime();
+      if (deskShimmer) {
+        deskShimmer.classList.remove("active");
+        void deskShimmer.offsetWidth;
+        deskShimmer.classList.add("active");
+      }
+    }
+
+    function applyPaperTierStyle(tierMeta) {
+      if (!paperSheet) return;
+      paperSheet.classList.remove(
+        "tier-viewer",
+        "tier-small",
+        "tier-medium",
+        "tier-big",
+        "tier-super_big"
+      );
+      const cat = tierMeta?.category || "viewer";
+      paperSheet.classList.add(`tier-${cat}`);
+
+      if (paperTierBadge) {
+        if (tierMeta?.badgeText) {
+          paperTierBadge.textContent = tierMeta.badgeText;
+          paperTierBadge.classList.remove("hidden");
+        } else {
+          paperTierBadge.textContent = "";
+          paperTierBadge.classList.add("hidden");
+        }
+      }
+
+      if (paperCrownSeal) {
+        paperCrownSeal.classList.toggle("hidden", cat !== "super_big");
+      }
+    }
+
+    function playTop3Chime(rank = 1) {
+      if (!state.soundEnabled) return;
+      if (!ensureLbAudio()) return;
+
+      if (rank === 1) {
+        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+        notes.forEach((f, i) => playWarmBellNote(f, i * 0.075, 0.95 + i * 0.08, 0.22));
+      } else if (rank === 2) {
+        const notes = [587.33, 739.99, 880.0, 1174.66];
+        notes.forEach((f, i) => playWarmBellNote(f, i * 0.08, 0.85, 0.19));
+      } else {
+        const notes = [392.0, 493.88, 587.33, 783.99];
+        notes.forEach((f, i) => playWarmBellNote(f, i * 0.085, 0.8, 0.18));
+      }
+    }
+
+    function formatLeaderboardPoints(pts) {
+      const n = Math.max(0, Math.round(Number(pts) || 0));
+      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+      if (n >= 100000) return `${Math.round(n / 1000)}k`;
+      if (n >= 10000) return `${(n / 1000).toFixed(1)}k`;
+      return n.toLocaleString();
+    }
+
+    function syncLeaderboardScroll() {
+      if (!leaderboardScroll || !leaderboardList) return;
+      leaderboardList.classList.remove("scroll-active");
+      leaderboardList.style.removeProperty("--lb-scroll-dist");
+      leaderboardList.style.removeProperty("--lb-scroll-dur");
+      void leaderboardList.offsetWidth;
+      const dist = Math.max(0, leaderboardList.scrollHeight - leaderboardScroll.clientHeight);
+      if (dist > 4) {
+        const dur = Math.max(10, Math.round(dist / 18));
+        leaderboardList.style.setProperty("--lb-scroll-dist", `${dist}px`);
+        leaderboardList.style.setProperty("--lb-scroll-dur", `${dur}s`);
+        leaderboardList.classList.add("scroll-active");
+      }
+    }
+
+    function updateLeaderboardCountdown() {
+      if (!leaderboardCountdown) return;
+      const now = Date.now() + leaderboardServerOffset;
+      const remainingSec = Math.max(0, Math.ceil((leaderboardResetAt - now) / 1000));
+      const mins = Math.floor(remainingSec / 60);
+      const secs = remainingSec % 60;
+      leaderboardCountdown.textContent =
+        `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      if (leaderboardTimerPill) {
+        leaderboardTimerPill.classList.toggle("ending", remainingSec > 0 && remainingSec <= 15);
+      }
+    }
+
+    setInterval(updateLeaderboardCountdown, 500);
+
+    function renderLeaderboard(payload) {
+      if (!leaderboardList || !payload) return;
+
+      if (typeof payload.serverNow === "number") {
+        leaderboardServerOffset = payload.serverNow - Date.now();
+      }
+      if (typeof payload.resetAt === "number") {
+        leaderboardResetAt = payload.resetAt;
+        updateLeaderboardCountdown();
+      }
+
+      const entries = Array.isArray(payload.entries) ? payload.entries.slice(0, 10) : [];
+      leaderboardList.innerHTML = "";
+
+      if (!entries.length) {
+        const emptyLi = document.createElement("li");
+        emptyLi.className = "lb-empty";
+        emptyLi.textContent = "Entra al live y da likes para subir al Top ✨";
+        leaderboardList.appendChild(emptyLi);
+        requestAnimationFrame(syncLeaderboardScroll);
+        return;
+      }
+
+      const medals = ["🥇", "🥈", "🥉"];
+      const highlightedId = payload.top3Event?.userId || null;
+
+      entries.forEach((entry, idx) => {
+        const li = document.createElement("li");
+        if (idx === 0) li.classList.add("top1");
+        else if (idx === 1) li.classList.add("top2");
+        else if (idx === 2) li.classList.add("top3");
+        if (highlightedId && entry.id === highlightedId) {
+          li.classList.add("lb-pop");
+        }
+
+        const rankSpan = document.createElement("span");
+        rankSpan.className = "lb-rank";
+        rankSpan.textContent = medals[idx] || String(idx + 1);
+
+        const avatarImg = document.createElement("img");
+        avatarImg.className = "lb-avatar";
+        avatarImg.alt = "";
+        avatarImg.src = resolveMediaUrl(entry.avatarUrl) || makeInitialAvatarSvg(entry.username);
+        avatarImg.onerror = () => {
+          avatarImg.onerror = null;
+          avatarImg.src = makeInitialAvatarSvg(entry.username);
+        };
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "lb-name";
+        nameSpan.textContent = entry.username || "Invitado";
+
+        const ptsSpan = document.createElement("span");
+        ptsSpan.className = "lb-pts";
+        ptsSpan.textContent = formatLeaderboardPoints(entry.points);
+
+        li.append(rankSpan, avatarImg, nameSpan, ptsSpan);
+        leaderboardList.appendChild(li);
+      });
+
+      if (payload.top3Event) {
+        playTop3Chime(payload.top3Event.rank);
+        if (leaderboardPanel) {
+          leaderboardPanel.classList.remove("lb-flash");
+          void leaderboardPanel.offsetWidth;
+          leaderboardPanel.classList.add("lb-flash");
+        }
+      }
+
+      requestAnimationFrame(syncLeaderboardScroll);
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. PHOTOREALISTIC STUDIO ARTIST HAND & PENCIL RENDERER (Layer 5)
+    // -----------------------------------------------------------------------
+    const defaultHandPhoto = new Image();
+    defaultHandPhoto.onload = () => renderPhotorealisticHand();
+    defaultHandPhoto.src = DEFAULT_HAND_SRC;
+
+    function renderPhotorealisticHand() {
+      handRenderCanvas.width = 640;
+      handRenderCanvas.height = 640;
+      const c = handCtx;
+      c.clearRect(0, 0, 640, 640);
+
+      if (state.customHandImage) {
+        const img = state.customHandImage;
+        const off = document.createElement("canvas");
+        off.width = 640;
+        off.height = 640;
+        const oCtx = off.getContext("2d");
+        const scale = Math.min(600 / img.width, 600 / img.height);
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        oCtx.drawImage(img, (640 - dw) / 2, (640 - dh) / 2, dw, dh);
+
+        const frame = oCtx.getImageData(0, 0, 640, 640);
+        const px = frame.data;
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2];
+          const maxDiff = Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b));
+          if (maxDiff < 12 && r > 140) px[i + 3] = 0;
+        }
+        oCtx.putImageData(frame, 0, 0);
+        c.save();
+        c.shadowColor = "rgba(0, 0, 0, 0.28)";
+        c.shadowBlur = 12;
+        c.shadowOffsetX = 5;
+        c.shadowOffsetY = 8;
+        c.drawImage(off, 0, 0);
+        c.restore();
+        return;
+      }
+
+      if (defaultHandPhoto.complete && defaultHandPhoto.naturalWidth) {
+        c.save();
+        c.shadowColor = "rgba(0, 0, 0, 0.22)";
+        c.shadowBlur = 10;
+        c.shadowOffsetX = 4;
+        c.shadowOffsetY = 7;
+        c.drawImage(defaultHandPhoto, 0, 0, 540, 360);
+        c.restore();
+      }
+    }
+
+    function moveHandToStagePoint(stageX, stageY, tiltDeg = 0, profile = "drawing") {
+      state.handPos.x = stageX;
+      state.handPos.y = stageY;
+      state.handTilt = tiltDeg;
+      const a = profile === "writingName" ? state.writingNameHandPosition : state.handAdj;
+      const tx = stageX - HAND_TIP_X + a.dx;
+      const ty = stageY - HAND_TIP_Y + a.dy;
+      handRig.style.transform =
+        `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${(tiltDeg + a.rot).toFixed(2)}deg) scale(${a.scale})`;
+    }
+
+    function refreshActiveHandCalibration(profile) {
+      handRig.style.transition = "none";
+      if (state.animationRunning && state.animationPhase === profile) {
+        moveHandToStagePoint(state.handPos.x, state.handPos.y, state.handTilt, profile);
+      } else if (!state.animationRunning && profile === "drawing") {
+        moveHandToStagePoint(state.handPos.x, state.handPos.y, state.handTilt, "drawing");
+      }
+    }
+
+    function parkHandResting() {
+      const stageW = stageContainer.clientWidth || 480;
+      const stageH = stageContainer.clientHeight || 853;
+      const restX = stageW * 0.88;
+      const restY = stageH * 0.82;
+      handRig.style.transition = "transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)";
+      moveHandToStagePoint(restX, restY, 4, "drawing");
+      setTimeout(() => {
+        handRig.style.transition = "none";
+      }, 440);
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. LOCAL DRAWING & WRITING-NAME AUDIO (SPEED-SYNCED) + PAPER SLIDE SOUND
+    // -----------------------------------------------------------------------
+    function createLoopAudio(src) {
+      const audio = new Audio(src);
+      audio.preload = "auto";
+      audio.loop = true;
+      audio.preservesPitch = true;
+      audio.webkitPreservesPitch = true;
+      return audio;
+    }
+
+    const drawingAudio = createLoopAudio(DEFAULT_DRAWING_AUDIO_SRC);
+    const writingAudio = createLoopAudio(DEFAULT_WRITING_AUDIO_SRC);
+    const paperRemoveAudio = new Audio(DEFAULT_PAPER_REMOVE_AUDIO_SRC);
+    paperRemoveAudio.preload = "auto";
+    paperRemoveAudio.loop = false;
+    const audioFadeTimers = new WeakMap();
+
+    function computeAudioPlaybackRate() {
+      const ratio = getEffectiveDrawSpeed() / BASE_DRAW_SPEED;
+      return Math.max(0.5, Math.min(2.2, ratio));
+    }
+
+    function syncSingleAudio(audio) {
+      audio.playbackRate = computeAudioPlaybackRate();
+      audio.volume = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+    }
+
+    function syncAudioSpeedAndVolume() {
+      syncSingleAudio(drawingAudio);
+      syncSingleAudio(writingAudio);
+      paperRemoveAudio.volume = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+    }
+    syncAudioSpeedAndVolume();
+
+    function playPaperRemoveSound() {
+      if (!state.soundEnabled) return;
+      try {
+        paperRemoveAudio.volume = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+        paperRemoveAudio.currentTime = 0;
+        const playAttempt = paperRemoveAudio.play();
+        if (playAttempt && typeof playAttempt.catch === "function") {
+          playAttempt.catch((err) => console.warn("Paper remove audio could not play:", err));
+        }
+      } catch (e) {
+        console.warn("Paper remove audio error:", e);
+      }
+    }
+
+    function clearFadeTimer(audio) {
+      const existing = audioFadeTimers.get(audio);
+      if (existing) {
+        clearInterval(existing);
+        audioFadeTimers.delete(audio);
+      }
+    }
+
+    function startTrack(audio) {
+      if (!state.soundEnabled) return;
+      clearFadeTimer(audio);
+      try {
+        syncSingleAudio(audio);
+        if (audio.paused) {
+          audio.currentTime = 0;
+          const playAttempt = audio.play();
+          if (playAttempt && typeof playAttempt.catch === "function") {
+            playAttempt.catch((err) => console.warn("Audio could not start:", err));
+          }
+        }
+      } catch (e) {
+        console.warn("Audio error:", e);
+      }
+    }
+
+    function stopTrack(audio, immediate = false) {
+      clearFadeTimer(audio);
+      if (immediate || audio.paused) {
+        audio.pause();
+        try {
+          audio.currentTime = 0;
+        } catch {}
+        syncSingleAudio(audio);
+        return;
+      }
+
+      const startVol = audio.volume;
+      let step = 0;
+      const steps = 6;
+      const timer = setInterval(() => {
+        step += 1;
+        if (step >= steps) {
+          clearFadeTimer(audio);
+          audio.pause();
+          try {
+            audio.currentTime = 0;
+          } catch {}
+          syncSingleAudio(audio);
+        } else {
+          audio.volume = Math.max(0, startVol * (1 - step / steps));
+        }
+      }, 15);
+      audioFadeTimers.set(audio, timer);
+    }
+
+    function startDrawingSound() {
+      stopTrack(writingAudio, true);
+      startTrack(drawingAudio);
+    }
+
+    function startWritingSound() {
+      stopTrack(drawingAudio, true);
+      startTrack(writingAudio);
+    }
+
+    function stopAllPencilSounds(immediate = false) {
+      stopTrack(drawingAudio, immediate);
+      stopTrack(writingAudio, immediate);
+    }
+
+    function getActivePhaseAudio() {
+      return state.animationPhase === "writingName" ? writingAudio : drawingAudio;
+    }
+
+    function playPaperSlideSound() {
+      if (!state.soundEnabled) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!window._paperAudioCtx && AudioContextClass) {
+          window._paperAudioCtx = new AudioContextClass();
+        }
+        const ctx = window._paperAudioCtx;
+        if (!ctx) return;
+        if (ctx.state === "suspended") ctx.resume().catch(() => {});
+        const duration = 0.55;
+        const bufferSize = Math.floor(ctx.sampleRate * duration);
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI) * 0.10;
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(520, ctx.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(1450, ctx.currentTime + duration);
+        const gain = ctx.createGain();
+        const volScale = Math.max(0.05, Math.min(1, Number(state.soundVolume) || 0.65));
+        gain.gain.setValueAtTime(0.045 * volScale, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start();
+      } catch {}
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. IMAGE-TO-SKETCH SHADER & ANCHOR EXTRACTION ENGINE
+    // -----------------------------------------------------------------------
+    function loadImageSafe(src, fallbackSrc = FALLBACK_PORTRAIT) {
+      return new Promise((resolve) => {
+        const fallbackResolve = () => {
+          const fallback = new Image();
+          fallback.onload = () => resolve(fallback);
+          fallback.src = fallbackSrc;
+        };
+
+        if (!src || typeof src !== "string") {
+          fallbackResolve();
+          return;
+        }
+
+        const resolvedUrl = resolveMediaUrl(src);
+        if (!resolvedUrl) {
+          fallbackResolve();
+          return;
+        }
+
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = fallbackResolve;
+        img.src = resolvedUrl;
+      });
+    }
+
+    function buildProcessedGiftSketch(img) {
+      const W = giftSketchCanvas.width;
+      const H = giftSketchCanvas.height;
+
+      const srcCanvas = document.createElement("canvas");
+      srcCanvas.width = W;
+      srcCanvas.height = H;
+      const sCtx = srcCanvas.getContext("2d");
+
+      const pad = 8;
+      const scale = Math.min((W - pad * 2) / img.width, (H - pad * 2) / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      sCtx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+
+      const srcData = sCtx.getImageData(0, 0, W, H);
+      const px = srcData.data;
+
+      const lum = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        const idx = i * 4;
+        lum[i] = px[idx + 3] < 20 ? 255 : 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+      }
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = W;
+      outCanvas.height = H;
+      const oCtx = outCanvas.getContext("2d");
+      const outData = oCtx.createImageData(W, H);
+      const oPx = outData.data;
+
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          const idx = i * 4;
+          const alpha = px[idx + 3];
+          if (alpha < 25) {
+            oPx[idx + 3] = 0;
+            continue;
+          }
+
+          const gx =
+            -lum[(y - 1) * W + (x - 1)] + lum[(y - 1) * W + (x + 1)] +
+            -2 * lum[y * W + (x - 1)] + 2 * lum[y * W + (x + 1)] +
+            -lum[(y + 1) * W + (x - 1)] + lum[(y + 1) * W + (x + 1)];
+          const gy =
+            -lum[(y - 1) * W + (x - 1)] - 2 * lum[(y - 1) * W + x] - lum[(y - 1) * W + (x + 1)] +
+            lum[(y + 1) * W + (x - 1)] + 2 * lum[(y + 1) * W + x] + lum[(y + 1) * W + (x + 1)];
+          const edge = Math.min(255, Math.sqrt(gx * gx + gy * gy) * 0.55);
+          const hatch = Math.sin((x + y) * 0.7) * 12;
+
+          const r = px[idx], g = px[idx + 1], b = px[idx + 2];
+          const avg = (r + g + b) / 3;
+          const sat = 1.25;
+
+          oPx[idx] = Math.max(20, Math.min(250, Math.round(avg + (r - avg) * sat + hatch - edge * 0.65)));
+          oPx[idx + 1] = Math.max(16, Math.min(246, Math.round(avg + (g - avg) * sat + hatch - edge * 0.65)));
+          oPx[idx + 2] = Math.max(16, Math.min(242, Math.round(avg + (b - avg) * sat + hatch - edge * 0.65)));
+          oPx[idx + 3] = Math.min(245, alpha);
+        }
+      }
+
+      oCtx.putImageData(outData, 0, 0);
+      return outCanvas;
+    }
+
+    function buildProcessedSketch(img, tier) {
+      const W = portraitCanvas.width;
+      const H = portraitCanvas.height;
+
+      const srcCanvas = document.createElement("canvas");
+      srcCanvas.width = W;
+      srcCanvas.height = H;
+      const sCtx = srcCanvas.getContext("2d");
+
+      const imgRatio = img.width / img.height;
+      const canvasRatio = W / H;
+      let drawW = W, drawH = H, offsetX = 0, offsetY = 0;
+      if (imgRatio > canvasRatio) {
+        drawW = H * imgRatio;
+        offsetX = -(drawW - W) / 2;
+      } else {
+        drawH = W / imgRatio;
+        offsetY = -(drawH - H) / 2;
+      }
+      sCtx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+      const srcData = sCtx.getImageData(0, 0, W, H);
+      const px = srcData.data;
+
+      const lum = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        const idx = i * 4;
+        lum[i] = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+      }
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = W;
+      outCanvas.height = H;
+      const oCtx = outCanvas.getContext("2d");
+      const outData = oCtx.createImageData(W, H);
+      const oPx = outData.data;
+
+      const anchors = [];
+
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          const idx = i * 4;
+
+          const nx = (x - W * 0.5) / (W * 0.44);
+          const ny = (y - H * 0.48) / (H * 0.45);
+          const radialDist = Math.sqrt(nx * nx + ny * ny);
+          const edgeFade = Math.max(0, Math.min(1, 1.25 - radialDist * 0.92));
+
+          if (edgeFade <= 0.02) {
+            oPx[idx] = 255;
+            oPx[idx + 1] = 255;
+            oPx[idx + 2] = 255;
+            oPx[idx + 3] = 0;
+            continue;
+          }
+
+          const gx =
+            -lum[(y - 1) * W + (x - 1)] + lum[(y - 1) * W + (x + 1)] +
+            -2 * lum[y * W + (x - 1)] + 2 * lum[y * W + (x + 1)] +
+            -lum[(y + 1) * W + (x - 1)] + lum[(y + 1) * W + (x + 1)];
+          const gy =
+            -lum[(y - 1) * W + (x - 1)] - 2 * lum[(y - 1) * W + x] - lum[(y - 1) * W + (x + 1)] +
+            lum[(y + 1) * W + (x - 1)] + 2 * lum[(y + 1) * W + x] + lum[(y + 1) * W + (x + 1)];
+          const edge = Math.min(255, Math.sqrt(gx * gx + gy * gy) * 0.55);
+
+          const hatch1 = Math.sin((x + y) * 0.65) * 14;
+          const hatch2 = Math.cos((x - y * 1.2) * 0.85) * 10;
+          const grain = hatch1 + hatch2;
+
+          if (tier === "bw" || tier === "viewer") {
+            // Free / Chat Viewers: Graphite / Charcoal (B&W)
+            let shade = lum[i] * 1.06 + grain - edge * 0.85;
+            shade = Math.max(18, Math.min(252, shade));
+            const finalVal = Math.round(252 * (1 - edgeFade) + shade * edgeFade);
+            oPx[idx] = finalVal;
+            oPx[idx + 1] = finalVal - 2;
+            oPx[idx + 2] = finalVal - 5;
+            oPx[idx + 3] = Math.round(245 * edgeFade);
+          } else if (tier === "small") {
+            // Small (1-99 coins): Warm Sepia & Soft Colored Pencil + crisp graphite linework
+            const r = px[idx];
+            const g = px[idx + 1];
+            const b = px[idx + 2];
+            const l = lum[i];
+            const sepR = Math.min(255, l * 1.08 + 14);
+            const sepG = Math.min(255, l * 0.96 + 4);
+            const sepB = Math.max(0, l * 0.82 - 8);
+            const colorMix = 0.48;
+            let cr = sepR * (1 - colorMix) + r * colorMix + grain * 0.78 - edge * 0.78;
+            let cg = sepG * (1 - colorMix) + g * colorMix + grain * 0.78 - edge * 0.78;
+            let cb = sepB * (1 - colorMix) + b * colorMix + grain * 0.78 - edge * 0.78;
+
+            cr = Math.max(22, Math.min(252, cr));
+            cg = Math.max(18, Math.min(246, cg));
+            cb = Math.max(14, Math.min(238, cb));
+
+            oPx[idx] = Math.round(252 * (1 - edgeFade) + cr * edgeFade);
+            oPx[idx + 1] = Math.round(247 * (1 - edgeFade) + cg * edgeFade);
+            oPx[idx + 2] = Math.round(238 * (1 - edgeFade) + cb * edgeFade);
+            oPx[idx + 3] = Math.round(246 * edgeFade);
+          } else {
+            // Medium (100-999), Big (1,000-4,999), Super Big (5,000+)
+            const r = px[idx];
+            const g = px[idx + 1];
+            const b = px[idx + 2];
+            const avg = (r + g + b) / 3;
+            const satBoost =
+              tier === "super_big" ? 1.48 : tier === "big" ? 1.40 : 1.32;
+            const warmth = tier === "super_big" ? 6 : tier === "big" ? 4 : 2;
+            const edgeWeight = tier === "super_big" ? 0.62 : 0.65;
+
+            let cr = avg + (r - avg) * satBoost + warmth + grain * 0.68 - edge * edgeWeight;
+            let cg = avg + (g - avg) * satBoost + warmth * 0.5 + grain * 0.68 - edge * edgeWeight;
+            let cb = avg + (b - avg) * satBoost - warmth * 0.25 + grain * 0.68 - edge * edgeWeight;
+
+            cr = Math.max(20, Math.min(254, cr));
+            cg = Math.max(16, Math.min(250, cg));
+            cb = Math.max(14, Math.min(246, cb));
+
+            oPx[idx] = Math.round(252 * (1 - edgeFade) + cr * edgeFade);
+            oPx[idx + 1] = Math.round(249 * (1 - edgeFade) + cg * edgeFade);
+            oPx[idx + 2] = Math.round(242 * (1 - edgeFade) + cb * edgeFade);
+            oPx[idx + 3] = Math.round(250 * edgeFade);
+          }
+
+          if (x % 14 === 0 && y % 14 === 0 && edgeFade > 0.35 && (edge > 45 || lum[i] < 145)) {
+            anchors.push({ nx: x / W, ny: y / H, weight: edge + (255 - lum[i]) });
+          }
+        }
+      }
+
+      oCtx.putImageData(outData, 0, 0);
+
+      anchors.sort((a, b) => a.nx * 0.7 + a.ny - (b.nx * 0.7 + b.ny));
+      if (anchors.length < 12) {
+        for (let step = 0; step < 24; step++) {
+          anchors.push({
+            nx: 0.25 + ((step % 5) / 5) * 0.5,
+            ny: 0.2 + (step / 24) * 0.6,
+            weight: 100
+          });
+        }
+      }
+
+      return { sketchCanvas: outCanvas, anchors };
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. SKETCHING ANIMATION & PAPER-SWAP QUEUE CONTROLLER
+    // -----------------------------------------------------------------------
+    function getStageCoordinatesForNormalized(nx, ny, element) {
+      const stageRect = stageContainer.getBoundingClientRect();
+      const elRect = element.getBoundingClientRect();
+      return {
+        x: elRect.left - stageRect.left + nx * elRect.width,
+        y: elRect.top - stageRect.top + ny * elRect.height
+      };
+    }
+
+    async function swapPaperSheet() {
+      if (!state.hasActiveSheet) {
+        state.hasActiveSheet = true;
+        return;
+      }
+      reportStatus("Swapping fresh sheet…", true);
+      parkHandResting();
+      playPaperRemoveSound();
+
+      paperSheet.classList.add("slide-out");
+      const swapScale = Math.min(2.0, getQueueSpeedBoost());
+      await new Promise((r) => setTimeout(r, Math.max(220, Math.round(480 / swapScale))));
+
+      portraitCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+      signatureRevealMask.style.clipPath = "inset(0 100% 0 0)";
+      if (giftSketchCtx) {
+        giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
+      }
+      if (giftGraciasMask) {
+        giftGraciasMask.style.clipPath = "inset(0 100% 0 0)";
+      }
+      if (giftSketchNote) {
+        giftSketchNote.classList.add("hidden");
+      }
+      applyPaperTierStyle(GIFT_TIERS.viewer);
+
+      paperSheet.classList.remove("slide-out");
+      paperSheet.classList.add("slide-in-prep");
+      void paperSheet.offsetWidth;
+
+      playPaperSlideSound();
+      paperSheet.classList.remove("slide-in-prep");
+      await new Promise((r) => setTimeout(r, Math.max(250, Math.round(560 / swapScale))));
+    }
+
+    function animatePortraitAndSignature(sketchCanvas, anchors, username, tierMeta, giftSketchCanvasImg) {
+      return new Promise((resolve) => {
+        if (state.activeRaf) cancelAnimationFrame(state.activeRaf);
+        const meta = tierMeta || GIFT_TIERS.viewer;
+        state.animationRunning = true;
+        state.animationPhase = "drawing";
+        state.activeTier = meta.isGift ? "color" : "bw";
+        applyPaperTierStyle(meta);
+        reportStatus(undefined, true);
+
+        if (!state.animationPaused) {
+          startDrawingSound();
+        }
+        renderPhotorealisticHand();
+        const baseHandle = username.startsWith("@") ? username : `@${username}`;
+        signatureText.textContent = `${baseHandle}${meta.signatureSuffix || ""}`;
+        signatureText.classList.remove("color-tier", "signature-gold", "signature-super-gold");
+        if (meta.signatureClass) {
+          signatureText.classList.add(meta.signatureClass);
+        }
+
+        portraitCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+        signatureRevealMask.style.clipPath = "inset(0 100% 0 0)";
+
+        const hasGiftNote = meta.isGift && Boolean(giftSketchCanvasImg);
+        if (giftSketchCtx) {
+          giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
+        }
+        if (giftGraciasMask) {
+          giftGraciasMask.style.clipPath = "inset(0 100% 0 0)";
+        }
+        if (giftSketchNote) {
+          giftSketchNote.classList.toggle("hidden", !hasGiftNote);
+        }
+
+        // Speed-scaled virtual timeline so moving the Drawing Speed slider updates
+        // both the visual drawing speed and audio playbackRate live in sync.
+        const portraitUnits = meta.portraitUnits || 5600;
+        const signatureUnits = 1450;
+        const giftDrawUnits = hasGiftNote ? 750 : 0;
+        const giftGraciasUnits = hasGiftNote ? 600 : 0;
+        const totalUnits = portraitUnits + signatureUnits + giftDrawUnits + giftGraciasUnits;
+        let effectiveElapsed = 0;
+        let lastFrameTime = performance.now();
+        let giftSketchPhaseStarted = false;
+        let giftGraciasPhaseStarted = false;
+
+        function frame(now) {
+          const rawDt = Math.max(0, Math.min(100, now - lastFrameTime));
+          lastFrameTime = now;
+
+          if (state.animationPaused) {
+            state.activeRaf = requestAnimationFrame(frame);
+            return;
+          }
+
+          effectiveElapsed += rawDt * getEffectiveDrawSpeed();
+          const elapsed = effectiveElapsed;
+
+          if (elapsed < portraitUnits) {
+            const progress = Math.max(0, Math.min(1, elapsed / portraitUnits));
+            const safeAnchors =
+              Array.isArray(anchors) && anchors.length > 0
+                ? anchors
+                : [{ nx: 0.5, ny: 0.5, weight: 100 }];
+            const anchorIdx = Math.max(
+              0,
+              Math.min(safeAnchors.length - 1, Math.floor(progress * safeAnchors.length))
+            );
+            const anchor = safeAnchors[anchorIdx] || { nx: 0.5, ny: 0.5, weight: 100 };
+
+            const flickPhase = elapsed * 0.055;
+            const flickAmp = (1 - progress * 0.35) * 0.045;
+            const strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
+            const strokeNy = Math.max(
+              0.08,
+              Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.35) * flickAmp * 0.85)
+            );
+
+            const brushRadius = 38 + (1 - progress) * 18;
+            const cx = strokeNx * portraitCanvas.width;
+            const cy = strokeNy * portraitCanvas.height;
+
+            portraitCtx.save();
+            portraitCtx.beginPath();
+            portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
+            portraitCtx.clip();
+            portraitCtx.drawImage(sketchCanvas, 0, 0);
+            portraitCtx.restore();
+
+            if (progress > 0.88) {
+              portraitCtx.globalAlpha = (progress - 0.88) / 0.12;
+              portraitCtx.drawImage(sketchCanvas, 0, 0);
+              portraitCtx.globalAlpha = 1;
+            }
+
+            const stagePt = getStageCoordinatesForNormalized(strokeNx, strokeNy, portraitCanvas);
+            const tilt = Math.sin(flickPhase * 0.5) * 3.5;
+            moveHandToStagePoint(stagePt.x, stagePt.y, tilt, "drawing");
+
+            state.activeRaf = requestAnimationFrame(frame);
+          } else if (elapsed < portraitUnits + signatureUnits) {
+            if (state.animationPhase !== "writingName") {
+              state.animationPhase = "writingName";
+              startWritingSound();
+            }
+            portraitCtx.drawImage(sketchCanvas, 0, 0);
+
+            const sigProgress = Math.min(1, (elapsed - portraitUnits) / signatureUnits);
+            const maskRect = signatureRevealMask.getBoundingClientRect();
+            const textRect = signatureText.getBoundingClientRect();
+            const stageRect = stageContainer.getBoundingClientRect();
+            const textStartX = Math.max(0, textRect.left - maskRect.left);
+            const textWidth = Math.max(1, textRect.width);
+            const revealEndX = Math.min(maskRect.width, textStartX + textWidth * sigProgress);
+            const leftInset = (textStartX / Math.max(1, maskRect.width)) * 100;
+            const rightInset = ((maskRect.width - revealEndX) / Math.max(1, maskRect.width)) * 100;
+
+            signatureRevealMask.style.clipPath =
+              `inset(0 ${rightInset.toFixed(2)}% 0 ${leftInset.toFixed(2)}%)`;
+
+            const handX = textRect.left - stageRect.left + textWidth * sigProgress;
+            const handY = textRect.top - stageRect.top + textRect.height * 0.58;
+            const tilt = -2 + Math.cos(elapsed * 0.06) * 2.5;
+            moveHandToStagePoint(handX, handY, tilt, "writingName");
+
+            state.activeRaf = requestAnimationFrame(frame);
+          } else if (hasGiftNote && elapsed < portraitUnits + signatureUnits + giftDrawUnits) {
+            if (!giftSketchPhaseStarted) {
+              giftSketchPhaseStarted = true;
+              state.animationPhase = "drawing";
+              startDrawingSound();
+              portraitCtx.drawImage(sketchCanvas, 0, 0);
+              signatureRevealMask.style.clipPath = "inset(0 0% 0 0)";
+            }
+
+            const gProg = Math.min(1, (elapsed - portraitUnits - signatureUnits) / giftDrawUnits);
+            const angle = gProg * Math.PI * 6;
+            const radius = 0.28 * (1 - gProg * 0.45);
+            const gNx = Math.max(0.12, Math.min(0.88, 0.5 + Math.cos(angle) * radius));
+            const gNy = Math.max(0.12, Math.min(0.88, 0.5 + Math.sin(angle) * radius));
+
+            giftSketchCtx.save();
+            giftSketchCtx.beginPath();
+            giftSketchCtx.arc(
+              gNx * giftSketchCanvas.width,
+              gNy * giftSketchCanvas.height,
+              26 + gProg * 14,
+              0,
+              Math.PI * 2
+            );
+            giftSketchCtx.clip();
+            giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+            giftSketchCtx.restore();
+
+            if (gProg > 0.8) {
+              giftSketchCtx.globalAlpha = (gProg - 0.8) / 0.2;
+              giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+              giftSketchCtx.globalAlpha = 1;
+            }
+
+            const pt = getStageCoordinatesForNormalized(gNx, gNy, giftSketchCanvas);
+            moveHandToStagePoint(pt.x, pt.y, Math.sin(angle) * 3, "drawing");
+
+            state.activeRaf = requestAnimationFrame(frame);
+          } else if (hasGiftNote && elapsed < totalUnits) {
+            if (!giftGraciasPhaseStarted) {
+              giftGraciasPhaseStarted = true;
+              state.animationPhase = "writingName";
+              startWritingSound();
+              giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+            }
+
+            const tProg = Math.min(
+              1,
+              (elapsed - portraitUnits - signatureUnits - giftDrawUnits) / giftGraciasUnits
+            );
+            const maskRect = giftGraciasMask.getBoundingClientRect();
+            const textRect = giftGraciasText.getBoundingClientRect();
+            const stageRect = stageContainer.getBoundingClientRect();
+            const textStartX = Math.max(0, textRect.left - maskRect.left);
+            const textWidth = Math.max(1, textRect.width);
+            const revealEndX = Math.min(maskRect.width, textStartX + textWidth * tProg);
+            const leftInset = (textStartX / Math.max(1, maskRect.width)) * 100;
+            const rightInset = ((maskRect.width - revealEndX) / Math.max(1, maskRect.width)) * 100;
+
+            giftGraciasMask.style.clipPath =
+              `inset(0 ${rightInset.toFixed(2)}% 0 ${leftInset.toFixed(2)}%)`;
+
+            const handX = textRect.left - stageRect.left + textWidth * tProg;
+            const handY = textRect.top - stageRect.top + textRect.height * 0.58;
+            moveHandToStagePoint(handX, handY, -2 + Math.cos(elapsed * 0.06) * 2, "writingName");
+
+            state.activeRaf = requestAnimationFrame(frame);
+          } else {
+            portraitCtx.drawImage(sketchCanvas, 0, 0);
+            signatureRevealMask.style.clipPath = "inset(0 0% 0 0)";
+            if (hasGiftNote) {
+              giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+              giftGraciasMask.style.clipPath = "inset(0 0% 0 0)";
+            }
+            parkHandResting();
+            stopAllPencilSounds();
+            state.animationRunning = false;
+            state.animationPhase = "idle";
+            reportStatus(undefined, false);
+            resolve();
+          }
+        }
+
+        state.activeRaf = requestAnimationFrame(frame);
+      });
+    }
+
+    const pauseWaiters = [];
+
+    function waitWhilePaused() {
+      if (!state.animationPaused) return Promise.resolve();
+      return new Promise((resolve) => {
+        pauseWaiters.push(resolve);
+      });
+    }
+
+    async function waitPausable(ms) {
+      let remaining = Math.max(0, Number(ms) || 0);
+      while (remaining > 0) {
+        if (state.animationPaused) {
+          await waitWhilePaused();
+        }
+        const slice = Math.min(100, remaining);
+        await new Promise((r) => setTimeout(r, slice));
+        if (!state.animationPaused) {
+          remaining -= slice;
+        }
+      }
+    }
+
+    function getPausedStatusText() {
+      const count = state.queue.length;
+      return count > 0
+        ? `Paused · ${count} queued (still collecting)`
+        : "Paused (still collecting)";
+    }
+
+    async function processQueue() {
+      if (state.isBusy || state.animationPaused || state.queue.length === 0) return;
+      state.isBusy = true;
+
+      while (state.queue.length > 0) {
+        if (state.animationPaused) break;
+
+        const job = state.queue.shift();
+        const tierMeta = job.tierMeta || resolveGiftTier(job);
+        reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+
+        await swapPaperSheet();
+        if (state.animationPaused) {
+          await waitWhilePaused();
+        }
+
+        if (tierMeta.category === "super_big") {
+          triggerSuperBigCelebration();
+        }
+
+        reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+        const img = await loadImageSafe(job.avatar);
+        const { sketchCanvas, anchors } = buildProcessedSketch(img, tierMeta.category);
+        let giftSketchImg = null;
+        if (tierMeta.isGift) {
+          const loadedGift = await loadImageSafe(
+            job.giftPictureUrl || FALLBACK_GIFT_IMAGE,
+            FALLBACK_GIFT_IMAGE
+          );
+          giftSketchImg = buildProcessedGiftSketch(loadedGift);
+        }
+        await animatePortraitAndSignature(sketchCanvas, anchors, job.name, tierMeta, giftSketchImg);
+
+        if (tierMeta.isGift && tierMeta.holdMs > 0) {
+          const holdSecs = (tierMeta.holdMs / 1000).toFixed(tierMeta.holdMs % 1000 === 0 ? 0 : 1);
+          reportStatus(`Showcasing ${job.name} (${tierMeta.label} · ${holdSecs}s)…`, false);
+          await waitPausable(tierMeta.holdMs);
+        } else {
+          reportStatus(`Finished ${job.name}!`, false);
+          const restDelayMs = Math.max(220, Math.round(950 / getQueueSpeedBoost()));
+          await waitPausable(restDelayMs);
+        }
+      }
+
+      state.isBusy = false;
+      syncAudioSpeedAndVolume();
+      if (state.animationPaused) {
+        reportStatus(getPausedStatusText(), false);
+      } else {
+        reportStatus("Ready for TikTok Live", false);
+      }
+    }
+
+    function enqueueDrawing({
+      avatar,
+      name,
+      tier,
+      giftCategory,
+      coins,
+      giftName,
+      giftPictureUrl,
+      badgeOverride
+    }) {
+      const rawName = (name && String(name).trim()) || "Viewer";
+      const safeName = rawName.startsWith("@") ? rawName : `@${rawName}`;
+      const baseMeta = resolveGiftTier({ giftCategory, coins, tier });
+      const tierMeta = badgeOverride
+        ? { ...baseMeta, badgeText: badgeOverride, label: badgeOverride }
+        : baseMeta;
+      const job = {
+        avatar: avatar || FALLBACK_PORTRAIT,
+        name: safeName,
+        tier: tierMeta.isGift ? "color" : "bw",
+        giftCategory: tierMeta.category,
+        priority: tierMeta.priority,
+        coins: Number(coins) || 0,
+        tierMeta,
+        giftName: giftName || null,
+        giftPictureUrl: giftPictureUrl || null,
+        enqueuedAt: Date.now()
+      };
+
+      // Priority queue insertion:
+      // Super Big (4) -> Big (3) -> Medium (2) -> Small (1) -> Viewer (0)
+      // Within the same priority tier, jobs stay in strict FIFO order.
+      const insertIdx = state.queue.findIndex((item) => (item.priority || 0) < job.priority);
+      if (insertIdx === -1) {
+        state.queue.push(job);
+      } else {
+        state.queue.splice(insertIdx, 0, job);
+      }
+
+      syncAudioSpeedAndVolume();
+      if (state.animationPaused) {
+        reportStatus(getPausedStatusText(), state.isDrawing);
+      } else {
+        reportStatus();
+        processQueue();
+      }
+    }
+
+    window.enqueueDrawing = enqueueDrawing;
+
+    function togglePause() {
+      const activeAudio = getActivePhaseAudio();
+      if (!state.animationPaused) {
+        state.animationPaused = true;
+        drawingAudio.pause();
+        writingAudio.pause();
+        reportStatus(getPausedStatusText(), state.isDrawing);
+      } else {
+        state.animationPaused = false;
+        while (pauseWaiters.length > 0) {
+          const wake = pauseWaiters.shift();
+          try {
+            wake();
+          } catch {}
+        }
+        if (state.animationRunning && state.soundEnabled) {
+          syncSingleAudio(activeAudio);
+          const playAttempt = activeAudio.play();
+          if (playAttempt && typeof playAttempt.catch === "function") {
+            playAttempt.catch(() => {});
+          }
+        }
+        reportStatus(
+          state.animationRunning ? "Resumed drawing…" : "Resuming live queue…",
+          state.isDrawing
+        );
+        processQueue();
+      }
+    }
+
+    function applyConfig(cfg) {
+      if (!cfg || typeof cfg !== "object") return;
+
+      if (typeof cfg.speedMultiplier === "number") {
+        state.speedMultiplier = Math.max(0.4, Math.min(3.0, cfg.speedMultiplier));
+        syncAudioSpeedAndVolume();
+        reportStatus();
+      }
+
+      if (typeof cfg.soundVolume === "number") {
+        state.soundVolume = cfg.soundVolume;
+        syncAudioSpeedAndVolume();
+      }
+
+      if (typeof cfg.soundEnabled === "boolean") {
+        state.soundEnabled = cfg.soundEnabled;
+        if (!state.soundEnabled) {
+          stopAllPencilSounds();
+        } else if (state.animationRunning && !state.animationPaused) {
+          startTrack(getActivePhaseAudio());
+        }
+      }
+
+      const nextDrawingAudio = cfg.customAudioUrl || null;
+      if (nextDrawingAudio !== state.customAudioSrc) {
+        state.customAudioSrc = nextDrawingAudio;
+        const wasPlaying =
+          state.animationRunning &&
+          !state.animationPaused &&
+          state.soundEnabled &&
+          state.animationPhase === "drawing";
+        stopTrack(drawingAudio, true);
+        drawingAudio.src = nextDrawingAudio || DEFAULT_DRAWING_AUDIO_SRC;
+        drawingAudio.load();
+        syncSingleAudio(drawingAudio);
+        if (wasPlaying) {
+          startTrack(drawingAudio);
+        }
+      }
+
+      const nextWritingAudio = cfg.customWritingAudioUrl || null;
+      if (nextWritingAudio !== state.customWritingAudioSrc) {
+        state.customWritingAudioSrc = nextWritingAudio;
+        const wasPlaying =
+          state.animationRunning &&
+          !state.animationPaused &&
+          state.soundEnabled &&
+          state.animationPhase === "writingName";
+        stopTrack(writingAudio, true);
+        writingAudio.src = nextWritingAudio || DEFAULT_WRITING_AUDIO_SRC;
+        writingAudio.load();
+        syncSingleAudio(writingAudio);
+        if (wasPlaying) {
+          startTrack(writingAudio);
+        }
+      }
+
+      const nextPaperAudio = cfg.customPaperAudioUrl || null;
+      if (nextPaperAudio !== state.customPaperAudioSrc) {
+        state.customPaperAudioSrc = nextPaperAudio;
+        paperRemoveAudio.pause();
+        paperRemoveAudio.src = nextPaperAudio || DEFAULT_PAPER_REMOVE_AUDIO_SRC;
+        paperRemoveAudio.load();
+        paperRemoveAudio.volume = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+      }
+
+      if (cfg.handAdj) {
+        const changed =
+          cfg.handAdj.dx !== state.handAdj.dx ||
+          cfg.handAdj.dy !== state.handAdj.dy ||
+          cfg.handAdj.scale !== state.handAdj.scale ||
+          cfg.handAdj.rot !== state.handAdj.rot;
+        state.handAdj = { ...cfg.handAdj };
+        if (changed) refreshActiveHandCalibration("drawing");
+      }
+
+      if (cfg.writingNameHandPosition) {
+        const changed =
+          cfg.writingNameHandPosition.dx !== state.writingNameHandPosition.dx ||
+          cfg.writingNameHandPosition.dy !== state.writingNameHandPosition.dy ||
+          cfg.writingNameHandPosition.scale !== state.writingNameHandPosition.scale ||
+          cfg.writingNameHandPosition.rot !== state.writingNameHandPosition.rot;
+        state.writingNameHandPosition = { ...cfg.writingNameHandPosition };
+        if (changed) refreshActiveHandCalibration("writingName");
+      }
+
+      const nextBg = cfg.customBackgroundUrl || DEFAULT_DESK_BG;
+      if (deskPhotoBg && deskPhotoBg.getAttribute("data-src") !== nextBg) {
+        deskPhotoBg.setAttribute("data-src", nextBg);
+        deskPhotoBg.src = nextBg;
+      }
+
+      const nextHand = cfg.customHandUrl || null;
+      if (nextHand !== state.customHandSrc) {
+        state.customHandSrc = nextHand;
+        if (!nextHand) {
+          state.customHandImage = null;
+          renderPhotorealisticHand();
+        } else {
+          const img = new Image();
+          img.onload = () => {
+            state.customHandImage = img;
+            renderPhotorealisticHand();
+          };
+          img.src = nextHand;
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. SOCKET.IO WIRING (TikTok LIVE Events + Control Panel Sync)
+    // -----------------------------------------------------------------------
+    socket.on("overlay:config", (cfg) => {
+      applyConfig(cfg);
+    });
+
+    socket.on("leaderboard:update", (payload) => {
+      renderLeaderboard(payload);
+    });
+
+    socket.on("overlay:command", (cmd) => {
+      if (!cmd || typeof cmd !== "object") return;
+      switch (cmd.action) {
+        case "pause-toggle":
+          togglePause();
+          break;
+        case "clear-queue":
+          state.queue = [];
+          syncAudioSpeedAndVolume();
+          reportStatus(state.isBusy ? state.statusText : "Queue cleared", state.isBusy);
+          break;
+        case "test-sound":
+        case "test-drawing-sound":
+          if (state.soundEnabled) {
+            startDrawingSound();
+            if (!state.isBusy) {
+              setTimeout(() => {
+                if (!state.isBusy) stopTrack(drawingAudio);
+              }, 1600);
+            }
+          }
+          break;
+        case "test-writing-sound":
+          if (state.soundEnabled) {
+            startWritingSound();
+            if (!state.isBusy) {
+              setTimeout(() => {
+                if (!state.isBusy) stopTrack(writingAudio);
+              }, 1600);
+            }
+          }
+          break;
+        case "test-paper-sound":
+          if (state.soundEnabled) {
+            playPaperRemoveSound();
+          }
+          break;
+        case "test-top3-sound":
+          playTop3Chime(1);
+          break;
+        case "enqueue":
+          if (cmd.payload) {
+            enqueueDrawing(cmd.payload);
+          }
+          break;
+        default:
+          break;
+      }
+    });
+
+    socket.on("live:event", (event) => {
+      if (!event) return;
+      if (event.type === "join") {
+        enqueueDrawing({
+          avatar: event.viewer?.avatarUrl || event.entry?.avatarUrl,
+          name: event.viewer?.username || event.entry?.username || "Viewer",
+          tier: "bw",
+          giftCategory: "viewer",
+          coins: 0
+        });
+      } else if (event.type === "gift") {
+        const avatarUrl = event.viewer?.avatarUrl || event.entry?.avatarUrl;
+        const username = event.viewer?.username || event.entry?.username || "Gifter";
+        const giftPictureUrl = event.gift?.pictureUrl || event.entry?.giftPictureUrl || null;
+        const giftName = event.gift?.name || event.entry?.giftName || "Gift";
+        const coins = Number(event.gift?.coins ?? event.gift?.score ?? event.entry?.score ?? 1);
+        const giftCategory = event.gift?.category || event.entry?.category || undefined;
+        const tierMeta = resolveGiftTier({ giftCategory, coins, tier: "color" });
+
+        if (tierMeta.category === "super_big") {
+          triggerSuperBigCelebration();
+        }
+
+        pushTopGifter({
+          userId: event.viewer?.id || event.entry?.userId || username,
+          username,
+          avatarUrl,
+          giftPictureUrl,
+          category: tierMeta.category,
+          giftName
+        });
+
+        enqueueDrawing({
+          avatar: avatarUrl,
+          name: username,
+          tier: "color",
+          giftCategory: tierMeta.category,
+          coins,
+          giftName,
+          giftPictureUrl
+        });
+      } else if (event.type === "top3_reward") {
+        const rank = Math.max(1, Math.min(3, Number(event.rank) || 1));
+        const avatarUrl = event.viewer?.avatarUrl || null;
+        const username = event.viewer?.username || `Top${rank}`;
+        const trophySvg = createTopRankTrophySvg(rank);
+
+        if (rank === 1) {
+          playTop3Chime(1);
+        }
+
+        pushTopGifter({
+          userId: event.viewer?.id || username,
+          username,
+          avatarUrl,
+          giftPictureUrl: trophySvg,
+          category: "small",
+          giftName: `Top #${rank}`
+        });
+
+        enqueueDrawing({
+          avatar: avatarUrl,
+          name: username,
+          tier: "color",
+          giftCategory: "small",
+          coins: 1,
+          giftName: `Top #${rank}`,
+          giftPictureUrl: trophySvg,
+          badgeOverride: `TOP #${rank} · BRODERES`
+        });
+      }
+    });
+
+    socket.on("connect", () => {
+      socket.emit("request:state");
+      reportStatus();
+    });
+
+    window.addEventListener("resize", () => {
+      if (!state.isBusy) parkHandResting();
+      syncLeaderboardScroll();
+    });
+
+    // Initial resting state
+    deskPhotoBg.setAttribute("data-src", DEFAULT_DESK_BG);
+    parkHandResting();
+    reportStatus("Ready for TikTok Live", false);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootOverlay);
+  } else {
+    bootOverlay();
+  }
+})();
