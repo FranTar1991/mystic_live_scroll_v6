@@ -47,6 +47,20 @@
       </div>
     </div>
 
+    <!-- Layer 4.2: Persistent Lower-Left Paper Queue Counters (Premium + Free, never disappear on sheet swap) -->
+    <div id="paper-queue-badge" aria-label="Personas esperando en fila">
+      <div class="paper-queue-boxes">
+        <div id="queue-box-premium" class="queue-count-box premium" title="Fila prioritaria">
+          <span class="queue-box-crown" aria-hidden="true">👑</span>
+          <span id="paper-queue-premium-count" class="queue-box-num">0</span>
+        </div>
+        <div id="queue-box-free" class="queue-count-box free" title="Fila gratis">
+          <span id="paper-queue-free-count" class="queue-box-num">0</span>
+        </div>
+      </div>
+      <span class="paper-queue-label">esperando</span>
+    </div>
+
     <!-- Layer 4.5: Elegant Right-Side Top 10 Leaderboard -->
     <aside id="leaderboard-panel" aria-label="Live Top 10 Leaderboard">
       <div class="lb-header">

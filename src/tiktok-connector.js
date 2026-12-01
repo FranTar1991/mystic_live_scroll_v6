@@ -265,7 +265,13 @@ class TikTokConnectorManager {
         if (this.activeConnection !== connection) return;
         this._debug("chat", data);
         const viewer = getTikTokUser(data);
-        const comment = String(data?.comment || "").trim().slice(0, 140);
+        const rawComment =
+          data?.comment ??
+          data?.content ??
+          data?.text ??
+          data?.message ??
+          "";
+        const comment = String(rawComment).trim().slice(0, 140);
         this.onEvent("chat", {
           ...viewer,
           comment

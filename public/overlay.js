@@ -16,6 +16,10 @@
     const paperFoilSweep = document.getElementById("paper-foil-sweep");
     const paperSparkles = document.getElementById("paper-sparkles");
     const paperTierBadge = document.getElementById("paper-tier-badge");
+    const queueBoxPremium = document.getElementById("queue-box-premium");
+    const queueBoxFree = document.getElementById("queue-box-free");
+    const paperQueuePremiumCount = document.getElementById("paper-queue-premium-count");
+    const paperQueueFreeCount = document.getElementById("paper-queue-free-count");
     const paperCrownSeal = document.getElementById("paper-crown-seal");
     const portraitCanvas = document.getElementById("portrait-canvas");
     const portraitCtx = portraitCanvas.getContext("2d");
@@ -162,9 +166,63 @@
       return Math.min(4.2, base * getQueueSpeedBoost());
     }
 
+    let lastPremiumQueueCount = -1;
+    let lastFreeQueueCount = -1;
+    let premiumFlashTimer = null;
+    let freeFlashTimer = null;
+
+    function triggerQueueBoxFlash(el, timerSetter, prevTimer) {
+      if (!el) return;
+      el.classList.remove("flash");
+      void el.offsetWidth;
+      el.classList.add("flash");
+      if (prevTimer) clearTimeout(prevTimer);
+      timerSetter(
+        setTimeout(() => {
+          el.classList.remove("flash");
+        }, 680)
+      );
+    }
+
+    function updatePaperQueueBadge() {
+      if (!paperQueuePremiumCount && !paperQueueFreeCount) return;
+      let premiumCount = 0;
+      let freeCount = 0;
+      for (const job of state.queue) {
+        if ((job.priority || 0) > 0 || job.tier === "color") {
+          premiumCount += 1;
+        } else {
+          freeCount += 1;
+        }
+      }
+
+      if (queueBoxPremium) {
+        queueBoxPremium.classList.toggle("is-empty", premiumCount === 0);
+      }
+
+      if (paperQueuePremiumCount && premiumCount !== lastPremiumQueueCount) {
+        const hadPrev = lastPremiumQueueCount !== -1;
+        lastPremiumQueueCount = premiumCount;
+        paperQueuePremiumCount.textContent = String(premiumCount);
+        if (hadPrev) {
+          triggerQueueBoxFlash(queueBoxPremium, (t) => (premiumFlashTimer = t), premiumFlashTimer);
+        }
+      }
+
+      if (paperQueueFreeCount && freeCount !== lastFreeQueueCount) {
+        const hadPrev = lastFreeQueueCount !== -1;
+        lastFreeQueueCount = freeCount;
+        paperQueueFreeCount.textContent = String(freeCount);
+        if (hadPrev) {
+          triggerQueueBoxFlash(queueBoxFree, (t) => (freeFlashTimer = t), freeFlashTimer);
+        }
+      }
+    }
+
     function reportStatus(statusText, isDrawing) {
       if (statusText !== undefined) state.statusText = statusText;
       if (isDrawing !== undefined) state.isDrawing = Boolean(isDrawing);
+      updatePaperQueueBadge();
       socket.emit("overlay:status:report", {
         statusText: state.statusText,
         isDrawing: state.isDrawing,
