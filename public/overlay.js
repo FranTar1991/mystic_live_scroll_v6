@@ -11,6 +11,7 @@
     const leaderboardTimerPill = leaderboardCountdown?.parentElement || null;
     const deskPhotoBg = document.getElementById("desk-photo-bg");
     const deskShimmer = document.getElementById("desk-shimmer");
+    const countryBubbleLayer = document.getElementById("country-bubble-layer");
     const paperSheet = document.getElementById("paper-sheet");
     const paperFoilSweep = document.getElementById("paper-foil-sweep");
     const paperSparkles = document.getElementById("paper-sparkles");
@@ -1068,6 +1069,346 @@
       }
 
       requestAnimationFrame(syncLeaderboardScroll);
+    }
+
+    // -----------------------------------------------------------------------
+    // 1D. COUNTRY FLAG SOAP BUBBLES (from chat comments — pops in middle, never covers drawing)
+    // -----------------------------------------------------------------------
+    let flagBubblesEnabled = true;
+    let activeCountryBubbles = 0;
+    let bubbleSideToggle = 0;
+    const MAX_ACTIVE_COUNTRY_BUBBLES = 5;
+    const countryBubbleQueue = [];
+    const recentBubblePopSpots = [];
+
+    function pickDistinctBubbleTarget() {
+      const now = Date.now();
+      for (let i = recentBubblePopSpots.length - 1; i >= 0; i--) {
+        if (now - recentBubblePopSpots[i].at > 4000) {
+          recentBubblePopSpots.splice(i, 1);
+        }
+      }
+
+      let best = { x: 20, y: 50 };
+      let bestMinDist = -1;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const candX = 11 + Math.random() * 18; // 11%–29% (left side, always clear of #paper-sheet at 36.2%)
+        const candY = 14 + Math.random() * 74; // 14%–88% (full vertical spread)
+        let minDist = Infinity;
+        for (const spot of recentBubblePopSpots) {
+          const d = Math.hypot((candX - spot.x) * 1.4, candY - spot.y);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist > bestMinDist) {
+          bestMinDist = minDist;
+          best = { x: candX, y: candY };
+        }
+        if (minDist >= 20) break;
+      }
+
+      recentBubblePopSpots.push({ x: best.x, y: best.y, at: now });
+      if (recentBubblePopSpots.length > 16) {
+        recentBubblePopSpots.shift();
+      }
+      return best;
+    }
+
+    const COUNTRY_DEFINITIONS = [
+      ["🇳🇮", "Nicaragua", ["nicaragua", "nica", "nicaraguense"]],
+      ["🇲🇽", "México", ["mexico", "mejico", "mexicano", "mexicana", "cdmx"]],
+      ["🇨🇷", "Costa Rica", ["costa rica", "tico", "tica", "costarricense"]],
+      ["🇸🇻", "El Salvador", ["el salvador", "salvador", "salvadoreno", "salvadorena"]],
+      ["🇭🇳", "Honduras", ["honduras", "catracho", "catracha", "hondureno"]],
+      ["🇬🇹", "Guatemala", ["guatemala", "chapin", "chapina", "guatemalteco"]],
+      ["🇵🇦", "Panamá", ["panama", "panameno", "panamena"]],
+      ["🇧🇿", "Belice", ["belice", "belize"]],
+      ["🇨🇴", "Colombia", ["colombia", "colombiano", "colombiana", "bogota", "medellin"]],
+      ["🇻🇪", "Venezuela", ["venezuela", "venezolano", "venezolana", "caracas"]],
+      ["🇪🇨", "Ecuador", ["ecuador", "ecuatoriano", "ecuatoriana", "quito"]],
+      ["🇵🇪", "Perú", ["peru", "peruano", "peruana", "lima"]],
+      ["🇨🇱", "Chile", ["chile", "chileno", "chilena"]],
+      ["🇦🇷", "Argentina", ["argentina", "argentino", "buenos aires"]],
+      ["🇧🇴", "Bolivia", ["bolivia", "boliviano", "boliviana"]],
+      ["🇵🇾", "Paraguay", ["paraguay", "paraguayo", "paraguaya"]],
+      ["🇺🇾", "Uruguay", ["uruguay", "uruguayo", "uruguaya"]],
+      ["🇧🇷", "Brasil", ["brasil", "brazil", "brasileno", "brasileiro"]],
+      ["🇩🇴", "Rep. Dominicana", ["republica dominicana", "dominican republic", "dominicana", "dominicano", "rd"]],
+      ["🇵🇷", "Puerto Rico", ["puerto rico", "boricua", "puertorriqueno"]],
+      ["🇨🇺", "Cuba", ["cuba", "cubano", "cubana"]],
+      ["🇭🇹", "Haití", ["haiti"]],
+      ["🇯🇲", "Jamaica", ["jamaica"]],
+      ["🇺🇸", "Estados Unidos", ["estados unidos", "united states", "eeuu", "ee uu", "usa", "u s a", "miami", "texas", "california", "new york", "nueva york"]],
+      ["🇨🇦", "Canadá", ["canada", "canadiense"]],
+      ["🇪🇸", "España", ["espana", "spain", "espanol", "espanola", "madrid", "barcelona"]],
+      ["🇬🇧", "Reino Unido", ["reino unido", "united kingdom", "inglaterra", "england", "londres", "london", "uk"]],
+      ["🇫🇷", "Francia", ["francia", "france", "paris"]],
+      ["🇮🇹", "Italia", ["italia", "italy", "roma"]],
+      ["🇩🇪", "Alemania", ["alemania", "germany", "berlin"]],
+      ["🇵🇹", "Portugal", ["portugal", "lisboa"]],
+      ["🇳🇱", "Países Bajos", ["paises bajos", "netherlands", "holanda", "holland"]],
+      ["🇧🇪", "Bélgica", ["belgica", "belgium"]],
+      ["🇨🇭", "Suiza", ["suiza", "switzerland"]],
+      ["🇦🇹", "Austria", ["austria"]],
+      ["🇸🇪", "Suecia", ["suecia", "sweden"]],
+      ["🇳🇴", "Noruega", ["noruega", "norway"]],
+      ["🇩🇰", "Dinamarca", ["dinamarca", "denmark"]],
+      ["🇫🇮", "Finlandia", ["finlandia", "finland"]],
+      ["🇮🇪", "Irlanda", ["irlanda", "ireland"]],
+      ["🇵🇱", "Polonia", ["polonia", "poland"]],
+      ["🇺🇦", "Ucrania", ["ucrania", "ukraine"]],
+      ["🇷🇺", "Rusia", ["rusia", "russia"]],
+      ["🇬🇷", "Grecia", ["grecia", "greece"]],
+      ["🇹🇷", "Turquía", ["turquia", "turkey", "turkiye"]],
+      ["🇷🇴", "Rumanía", ["rumania", "romania"]],
+      ["🇭🇺", "Hungría", ["hungria", "hungary"]],
+      ["🇨🇿", "Chequia", ["republica checa", "czech republic", "chequia", "czechia"]],
+      ["🇭🇷", "Croacia", ["croacia", "croatia"]],
+      ["🇯🇵", "Japón", ["japon", "japan", "tokio", "tokyo"]],
+      ["🇰🇷", "Corea del Sur", ["corea del sur", "south korea", "corea", "korea"]],
+      ["🇨🇳", "China", ["china"]],
+      ["🇹🇼", "Taiwán", ["taiwan"]],
+      ["🇮🇳", "India", ["india"]],
+      ["🇵🇭", "Filipinas", ["filipinas", "philippines"]],
+      ["🇹🇭", "Tailandia", ["tailandia", "thailand"]],
+      ["🇻🇳", "Vietnam", ["vietnam"]],
+      ["🇮🇩", "Indonesia", ["indonesia"]],
+      ["🇲🇾", "Malasia", ["malasia", "malaysia"]],
+      ["🇸🇬", "Singapur", ["singapur", "singapore"]],
+      ["🇦🇺", "Australia", ["australia"]],
+      ["🇳🇿", "Nueva Zelanda", ["nueva zelanda", "new zealand"]],
+      ["🇲🇦", "Marruecos", ["marruecos", "morocco"]],
+      ["🇪🇬", "Egipto", ["egipto", "egypt"]],
+      ["🇿🇦", "Sudáfrica", ["sudafrica", "south africa"]],
+      ["🇳🇬", "Nigeria", ["nigeria"]],
+      ["🇰🇪", "Kenia", ["kenia", "kenya"]],
+      ["🇮🇱", "Israel", ["israel"]],
+      ["🇸🇦", "Arabia Saudita", ["arabia saudita", "saudi arabia"]],
+      ["🇦🇪", "Emiratos Árabes", ["emiratos arabes", "emiratos", "uae", "dubai"]]
+    ];
+
+    const COUNTRY_MATCH_RULES = (() => {
+      const rules = [];
+      for (const [flag, name, aliases] of COUNTRY_DEFINITIONS) {
+        for (const alias of aliases) {
+          const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+          rules.push({
+            flag,
+            name,
+            len: alias.length,
+            regex: new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i")
+          });
+        }
+      }
+      rules.sort((a, b) => b.len - a.len);
+      return rules;
+    })();
+
+    const FLAG_TO_COUNTRY_NAME = new Map(COUNTRY_DEFINITIONS.map(([flag, name]) => [flag, name]));
+
+    function normalizeForCountryMatch(text) {
+      return String(text || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+    }
+
+    function extractCountryFromComment(comment) {
+      const raw = String(comment || "").trim();
+      if (!raw) return null;
+
+      // 1. Direct Unicode flag emoji anywhere in the sentence
+      const flagMatch = raw.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
+      if (flagMatch) {
+        const flag = flagMatch[0];
+        return {
+          flag,
+          name: FLAG_TO_COUNTRY_NAME.get(flag) || ""
+        };
+      }
+
+      // 2. Country name / alias anywhere inside a sentence (Spanish or English, accent-insensitive)
+      const normalized = normalizeForCountryMatch(raw);
+      for (const rule of COUNTRY_MATCH_RULES) {
+        if (rule.regex.test(normalized)) {
+          return { flag: rule.flag, name: rule.name };
+        }
+      }
+
+      return null;
+    }
+
+    function playBubblePopSound() {
+      if (!state.soundEnabled) return;
+      try {
+        if (!ensureLbAudio() || !lbAudioCtx) return;
+        const now = lbAudioCtx.currentTime;
+        const vol = Math.max(0.05, Math.min(0.45, (Number(state.soundVolume) || 0.65) * 0.28));
+
+        // Subtle, crisp soap-bubble pop blip
+        const osc = lbAudioCtx.createOscillator();
+        const gain = lbAudioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(860, now + 0.052);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
+        osc.connect(gain);
+        gain.connect(lbMasterGain);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      } catch {}
+    }
+
+    function drainCountryBubbleQueue() {
+      if (!flagBubblesEnabled || !countryBubbleLayer) return;
+      while (activeCountryBubbles < MAX_ACTIVE_COUNTRY_BUBBLES && countryBubbleQueue.length > 0) {
+        const next = countryBubbleQueue.shift();
+        if (next) {
+          launchCountryFlagBubble(next);
+        }
+      }
+    }
+
+    function spawnCountryFlagBubble(item) {
+      if (!item || !item.flag) return;
+      if (countryBubbleQueue.length >= 120) {
+        countryBubbleQueue.shift();
+      }
+      countryBubbleQueue.push(item);
+      drainCountryBubbleQueue();
+    }
+
+    function launchCountryFlagBubble({ flag, name, username }) {
+      if (!flagBubblesEnabled || !countryBubbleLayer || !flag) return;
+      if (activeCountryBubbles >= MAX_ACTIVE_COUNTRY_BUBBLES) {
+        countryBubbleQueue.unshift({ flag, name, username });
+        return;
+      }
+      activeCountryBubbles += 1;
+
+      const cleanHandle = username
+        ? String(username).trim().startsWith("@")
+          ? String(username).trim()
+          : `@${String(username).trim()}`
+        : "";
+
+      const lane = bubbleSideToggle % 4;
+      bubbleSideToggle += 1;
+
+      // Spawn randomly across the entire left-hand side (top-left, mid-left, bottom-left: y = 14%–88%),
+      // travel inward and pop at a distinct, well-separated spot (x = 11%–29%, y = 14%–88%)
+      // so concurrent bubbles never die in the same spot and never cross onto #paper-sheet (left: 36.2%).
+      const target = pickDistinctBubbleTarget();
+      const targetX = target.x;
+      const targetY = target.y;
+      const startX = -3;
+      const startY = Math.max(12, Math.min(90, targetY + (Math.random() - 0.5) * 20));
+      const ctrlX = (startX + targetX) * 0.55;
+      const ctrlY = Math.max(12, Math.min(90, (startY + targetY) * 0.5 + (Math.random() - 0.5) * 14));
+      const travelMs = 1850 + Math.random() * 700;
+
+      const bubble = document.createElement("div");
+      bubble.className = "country-bubble";
+      const flagSpan = document.createElement("span");
+      flagSpan.className = "country-bubble-flag";
+      flagSpan.textContent = flag;
+      bubble.appendChild(flagSpan);
+      if (cleanHandle) {
+        const userTag = document.createElement("span");
+        userTag.className = "country-bubble-user";
+        userTag.textContent = cleanHandle;
+        bubble.appendChild(userTag);
+      }
+
+      bubble.style.left = `${startX}%`;
+      bubble.style.top = `${startY}%`;
+      countryBubbleLayer.appendChild(bubble);
+
+      const startTime = performance.now();
+      const wobblePhase = Math.random() * Math.PI * 2;
+
+      function triggerPop(popX, popY) {
+        bubble.classList.add("popping");
+        playBubblePopSound();
+
+        const ring = document.createElement("div");
+        ring.className = "bubble-pop-ring";
+        ring.style.left = `${popX}%`;
+        ring.style.top = `${popY}%`;
+        countryBubbleLayer.appendChild(ring);
+
+        const drops = [];
+        const dropCount = 10;
+        for (let i = 0; i < dropCount; i++) {
+          const drop = document.createElement("span");
+          drop.className = "bubble-pop-drop";
+          const angle = (Math.PI * 2 * i) / dropCount + (Math.random() - 0.5) * 0.25;
+          const dist = 28 + Math.random() * 26;
+          drop.style.left = `${popX}%`;
+          drop.style.top = `${popY}%`;
+          drop.style.setProperty("--dx", `${(Math.cos(angle) * dist).toFixed(1)}px`);
+          drop.style.setProperty("--dy", `${(Math.sin(angle) * dist).toFixed(1)}px`);
+          countryBubbleLayer.appendChild(drop);
+          drops.push(drop);
+        }
+
+        let labelEl = null;
+        if (name || cleanHandle) {
+          labelEl = document.createElement("div");
+          labelEl.className = "bubble-pop-label";
+          if (cleanHandle) {
+            const uSpan = document.createElement("span");
+            uSpan.className = "bubble-pop-user";
+            uSpan.textContent = cleanHandle;
+            labelEl.appendChild(uSpan);
+          }
+          const cSpan = document.createElement("span");
+          cSpan.className = "bubble-pop-country";
+          cSpan.textContent = name ? `${flag} ${name}` : flag;
+          labelEl.appendChild(cSpan);
+          labelEl.style.left = `${popX}%`;
+          labelEl.style.top = `${popY}%`;
+          countryBubbleLayer.appendChild(labelEl);
+        }
+
+        setTimeout(() => bubble.remove(), 240);
+        setTimeout(() => {
+          ring.remove();
+          drops.forEach((d) => d.remove());
+        }, 620);
+        setTimeout(() => {
+          if (labelEl) labelEl.remove();
+          activeCountryBubbles = Math.max(0, activeCountryBubbles - 1);
+          drainCountryBubbleQueue();
+        }, 1880);
+      }
+
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / travelMs);
+        // Smooth ease-out quadratic Bézier curve from middle-right -> open upper-middle
+        const u = 1 - Math.pow(1 - t, 2.0);
+        const inv = 1 - u;
+        const baseX = inv * inv * startX + 2 * inv * u * ctrlX + u * u * targetX;
+        const baseY = inv * inv * startY + 2 * inv * u * ctrlY + u * u * targetY;
+        const wobbleX = Math.sin(t * Math.PI * 3 + wobblePhase) * 1.1;
+        const wobbleY = Math.cos(t * Math.PI * 3.5 + wobblePhase) * 0.9;
+        const curX = Math.min(30, baseX + wobbleX);
+        const curY = Math.max(11.5, Math.min(91.5, baseY + wobbleY));
+        const entryScale = t < 0.14 ? 0.35 + (t / 0.14) * 0.65 : 1;
+
+        bubble.style.left = `${curX.toFixed(2)}%`;
+        bubble.style.top = `${curY.toFixed(2)}%`;
+        bubble.style.transform = `translate(-50%, -50%) scale(${entryScale.toFixed(3)})`;
+
+        if (t < 1) {
+          requestAnimationFrame(step);
+        } else {
+          triggerPop(curX, curY);
+        }
+      }
+
+      requestAnimationFrame(step);
     }
 
     // -----------------------------------------------------------------------
@@ -2579,6 +2920,13 @@
         setCaptionEditMode(cfg.captionEditMode);
       }
 
+      if (typeof cfg.flagBubblesEnabled === "boolean") {
+        flagBubblesEnabled = cfg.flagBubblesEnabled;
+        if (flagBubblesEnabled) {
+          drainCountryBubbleQueue();
+        }
+      }
+
       const nextBg = cfg.customBackgroundUrl || DEFAULT_DESK_BG;
       if (deskPhotoBg && deskPhotoBg.getAttribute("data-src") !== nextBg) {
         deskPhotoBg.setAttribute("data-src", nextBg);
@@ -2741,6 +3089,14 @@
           badgeOverride: `TOP #${rank} · BRODERES`,
           isTop3Reward: true
         });
+      } else if (event.type === "chat") {
+        const matched = extractCountryFromComment(event.comment);
+        if (matched) {
+          spawnCountryFlagBubble({
+            ...matched,
+            username: event.viewer?.username || ""
+          });
+        }
       }
     });
 

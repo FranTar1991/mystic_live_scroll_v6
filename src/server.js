@@ -60,6 +60,7 @@ const DEFAULT_OVERLAY_CONFIG = {
   writingNameHandPosition: { dx: 10, dy: 11, scale: 1.09, rot: 7 },
   captionBox: { x: 35.2, y: 81.6, width: 63, scale: 1.0 },
   captionEditMode: false,
+  flagBubblesEnabled: true,
   customBackgroundUrl: null,
   customBackgroundName: null,
   customHandUrl: null,
@@ -603,6 +604,10 @@ function createMysticServer(options = {}) {
 
     if (patch.captionEditMode !== undefined) {
       next.captionEditMode = Boolean(patch.captionEditMode);
+    }
+
+    if (patch.flagBubblesEnabled !== undefined) {
+      next.flagBubblesEnabled = Boolean(patch.flagBubblesEnabled);
     }
 
     if (patch.customBackgroundUrl !== undefined) {

@@ -1411,3 +1411,162 @@ li.top3 .lb-pts {
   0% { opacity: 1; transform: translateY(0) scale(1); }
   100% { opacity: 0; transform: translateY(12px) scale(0.94); }
 }
+
+/* Layer 1.2: Country Flag Soap Bubbles (left-hand side only, never crossing onto #paper-sheet at left: 36.2%) */
+#country-bubble-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.country-bubble {
+  position: absolute;
+  width: clamp(54px, 7.6vh, 72px);
+  height: clamp(54px, 7.6vh, 72px);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%) scale(0.4);
+  background:
+    radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.22) 22%, rgba(186, 230, 253, 0.22) 55%, rgba(244, 114, 182, 0.26) 82%, rgba(253, 224, 71, 0.34) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset -6px -8px 16px rgba(147, 197, 253, 0.38),
+    inset 6px 6px 14px rgba(255, 255, 255, 0.65),
+    0 6px 16px rgba(0, 0, 0, 0.26),
+    0 0 14px rgba(186, 230, 253, 0.35);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  will-change: left, top, transform, opacity;
+}
+
+.country-bubble::before {
+  content: "";
+  position: absolute;
+  top: 12%;
+  left: 18%;
+  width: 28%;
+  height: 18%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  transform: rotate(-28deg);
+  pointer-events: none;
+}
+
+.country-bubble-flag {
+  font-size: clamp(28px, 4.1vh, 40px);
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.country-bubble-user {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #fde047;
+  font-family: "Trebuchet MS", system-ui, sans-serif;
+  font-size: clamp(0.56rem, 1.05vh, 0.72rem);
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.country-bubble.popping {
+  animation: bubbleSwellPop 0.22s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
+}
+
+@keyframes bubbleSwellPop {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  55% { transform: translate(-50%, -50%) scale(1.28); opacity: 0.92; }
+  100% { transform: translate(-50%, -50%) scale(1.55); opacity: 0; }
+}
+
+.bubble-pop-ring {
+  position: absolute;
+  width: clamp(54px, 7.6vh, 72px);
+  height: clamp(54px, 7.6vh, 72px);
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 14px rgba(186, 230, 253, 0.85), inset 0 0 10px rgba(244, 114, 182, 0.45);
+  transform: translate(-50%, -50%) scale(0.7);
+  animation: bubblePopRing 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bubblePopRing {
+  0% { transform: translate(-50%, -50%) scale(0.7); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(2.05); opacity: 0; }
+}
+
+.bubble-pop-drop {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #ffffff, #bae6fd 55%, #f472b6 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+  transform: translate(-50%, -50%);
+  animation: bubbleDropFly 0.58s cubic-bezier(0.12, 0.85, 0.25, 1) forwards;
+}
+
+@keyframes bubbleDropFly {
+  0% {
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.bubble-pop-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.48);
+  font-family: "Trebuchet MS", system-ui, sans-serif;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52);
+  transform: translate(-50%, -50%);
+  animation: bubbleLabelFloat 1.85s ease-out forwards;
+}
+
+.bubble-pop-user {
+  font-size: clamp(0.64rem, 1.22vh, 0.82rem);
+  color: #fde047;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bubble-pop-country {
+  font-size: clamp(0.68rem, 1.28vh, 0.86rem);
+  color: #7dd3fc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+@keyframes bubbleLabelFloat {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.72); }
+  14% { opacity: 1; transform: translate(-50%, -52%) scale(1.05); }
+  78% { opacity: 1; transform: translate(-50%, -72%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -105%) scale(0.94); }
+}

@@ -24,6 +24,7 @@ let overlayConfig = {
   writingNameHandPosition: { ...DEFAULT_NAME_HAND },
   captionBox: { ...DEFAULT_CAPTION_BOX },
   captionEditMode: false,
+  flagBubblesEnabled: true,
   customBackgroundUrl: null,
   customBackgroundName: null,
   customHandUrl: null,
@@ -286,6 +287,10 @@ function syncConfigUI(cfg) {
       ? "Drag Mode: On"
       : "Drag Mode: Off";
   }
+  if ($("flag-bubbles-toggle-btn")) {
+    $("flag-bubbles-toggle-btn").textContent =
+      overlayConfig.flagBubblesEnabled === false ? "Flag Bubbles: Off" : "Flag Bubbles: On";
+  }
 
   $("background-status").textContent = overlayConfig.customBackgroundUrl
     ? `Background changed: ${overlayConfig.customBackgroundName || "Custom image"}`
@@ -384,6 +389,75 @@ if ($("caption-drag-toggle-btn")) {
 if ($("reset-caption-box-btn")) {
   $("reset-caption-box-btn").addEventListener("click", () => {
     pushConfigPatch({ captionBox: { ...DEFAULT_CAPTION_BOX } });
+  });
+}
+
+if ($("flag-bubbles-toggle-btn")) {
+  $("flag-bubbles-toggle-btn").addEventListener("click", () => {
+    const next = overlayConfig.flagBubblesEnabled === false;
+    overlayConfig.flagBubblesEnabled = next;
+    $("flag-bubbles-toggle-btn").textContent = next ? "Flag Bubbles: On" : "Flag Bubbles: Off";
+    pushConfigPatch({ flagBubblesEnabled: next });
+  });
+}
+
+function sendCountryTestComment() {
+  const inputEl = $("sim-country-comment");
+  const raw = String(inputEl?.value || "").trim();
+  if (!raw) return;
+  const user = getSelectedSimUser();
+  // Allow testing multiple comments at once separated by ";"
+  const parts = raw
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  parts.forEach((comment, idx) => {
+    setTimeout(() => {
+      socket.emit("simulate:event", {
+        type: "chat",
+        data: {
+          ...user,
+          comment
+        }
+      });
+    }, idx * 180);
+  });
+}
+
+if ($("sim-country-btn")) {
+  $("sim-country-btn").addEventListener("click", sendCountryTestComment);
+}
+if ($("sim-country-comment")) {
+  $("sim-country-comment").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      sendCountryTestComment();
+    }
+  });
+}
+
+if ($("sim-country-burst-btn")) {
+  $("sim-country-burst-btn").addEventListener("click", () => {
+    const burstComments = [
+      { username: "Carlos_NI", comment: "Saludos desde Nicaragua bro!" },
+      { username: "Sofia_MX", comment: "Hola desde México, me encanta!" },
+      { username: "Mateo_CO", comment: "Apoyando desde Colombia!" },
+      { username: "Alex_USA", comment: "Watching from USA!" },
+      { username: "Lucia_ES", comment: "Qué crack, saludos de España!" }
+    ];
+    burstComments.forEach((item, idx) => {
+      setTimeout(() => {
+        socket.emit("simulate:event", {
+          type: "chat",
+          data: {
+            username: item.username,
+            userId: item.username.toLowerCase(),
+            avatarUrl: SAMPLE_PROFILES[idx % SAMPLE_PROFILES.length].src,
+            comment: item.comment
+          }
+        });
+      }, idx * 210);
+    });
   });
 }
 
