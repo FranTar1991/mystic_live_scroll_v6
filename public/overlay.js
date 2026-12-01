@@ -12,6 +12,8 @@
     const deskPhotoBg = document.getElementById("desk-photo-bg");
     const deskShimmer = document.getElementById("desk-shimmer");
     const paperSheet = document.getElementById("paper-sheet");
+    const paperFoilSweep = document.getElementById("paper-foil-sweep");
+    const paperSparkles = document.getElementById("paper-sparkles");
     const paperTierBadge = document.getElementById("paper-tier-badge");
     const paperCrownSeal = document.getElementById("paper-crown-seal");
     const portraitCanvas = document.getElementById("portrait-canvas");
@@ -19,6 +21,7 @@
     const giftSketchNote = document.getElementById("gift-sketch-note");
     const giftSketchCanvas = document.getElementById("gift-sketch-canvas");
     const giftSketchCtx = giftSketchCanvas.getContext("2d");
+    const giftTallyList = document.getElementById("gift-tally-list");
     const giftGraciasMask = document.getElementById("gift-gracias-mask");
     const giftGraciasText = document.getElementById("gift-gracias-text");
     const signatureRevealMask = document.getElementById("signature-reveal-mask");
@@ -26,6 +29,10 @@
     const handRig = document.getElementById("artist-hand-rig");
     const handRenderCanvas = document.getElementById("hand-render-canvas");
     const handCtx = handRenderCanvas.getContext("2d");
+    const shoutoutCaption = document.getElementById("shoutout-caption");
+    const shoutoutCrown = document.getElementById("shoutout-crown");
+    const shoutoutKicker = document.getElementById("shoutout-kicker");
+    const shoutoutLine = document.getElementById("shoutout-line");
 
     const TOP_GIFTER_TTL_MS = 2 * 60 * 1000;
     const SUPER_BIG_PIN_TTL_MS = 10 * 60 * 1000;
@@ -52,7 +59,7 @@
         badgeText: "BRODERES",
         isGift: true,
         portraitUnits: 5600,
-        holdMs: 3000,
+        holdMs: 2500,
         signatureSuffix: "",
         signatureClass: "color-tier"
       },
@@ -81,8 +88,8 @@
       super_big: {
         category: "super_big",
         priority: 4,
-        label: "Las Bestias",
-        badgeText: "LAS BESTIAS 👑",
+        label: "Los Patrones",
+        badgeText: "LOS PATRONES 👑",
         isGift: true,
         portraitUnits: 8000,
         holdMs: 7000,
@@ -98,9 +105,9 @@
       }
       const numCoins = Number(coins);
       if (Number.isFinite(numCoins) && numCoins > 0) {
-        if (numCoins >= 5000) return GIFT_TIERS.super_big;
-        if (numCoins >= 1000) return GIFT_TIERS.big;
-        if (numCoins >= 100) return GIFT_TIERS.medium;
+        if (numCoins >= 500) return GIFT_TIERS.super_big;
+        if (numCoins >= 100) return GIFT_TIERS.big;
+        if (numCoins >= 20) return GIFT_TIERS.medium;
         return GIFT_TIERS.small;
       }
       if (tier === "color") return GIFT_TIERS.small;
@@ -112,6 +119,7 @@
     const DEFAULT_DRAWING_AUDIO_SRC = "/assets/pencil-asmr.wav";
     const DEFAULT_WRITING_AUDIO_SRC = "/assets/writing-name-asmr.wav";
     const DEFAULT_PAPER_REMOVE_AUDIO_SRC = "/assets/paper-remove.mp3";
+    const TIER_FANFARE_AUDIO_SRC = "/assets/tier-fanfare.mp3";
     const GIFT_DISPLAY_HOLD_MS = 3000;
     const BASE_DRAW_SPEED = 0.65;
     const HAND_TIP_X = 27;
@@ -586,6 +594,312 @@
       osc3.stop(now + durationSec + 0.05);
     }
 
+    let fanfareDuckingActive = false;
+    let fanfareDuckRestoreTimer = null;
+    let shoutoutHideTimer = null;
+    let shoutoutExitTimer = null;
+    const captionBoxState = {
+      x: 35.2,
+      y: 81.6,
+      width: 63,
+      scale: 1.0,
+      editMode: false
+    };
+
+    function applyCaptionBoxLayout() {
+      if (!shoutoutCaption) return;
+      shoutoutCaption.style.left = `${captionBoxState.x}%`;
+      shoutoutCaption.style.top = `${captionBoxState.y}%`;
+      shoutoutCaption.style.width = `${captionBoxState.width}%`;
+      shoutoutCaption.style.setProperty("--cap-scale", String(captionBoxState.scale));
+    }
+
+    function setCaptionEditMode(enabled) {
+      captionBoxState.editMode = Boolean(enabled);
+      if (!shoutoutCaption) return;
+      applyCaptionBoxLayout();
+      if (captionBoxState.editMode) {
+        showShoutoutCaption("@Fran_tardencilla", "super_big", "Los Patrones", { persist: true });
+        shoutoutCaption.classList.add("drag-mode");
+      } else {
+        shoutoutCaption.classList.remove("drag-mode", "dragging");
+        hideShoutoutCaption(true);
+      }
+    }
+
+    // Direct drag-and-drop on #shoutout-caption when Drag Mode is active
+    if (shoutoutCaption) {
+      let dragActive = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let origBoxX = 0;
+      let origBoxY = 0;
+      let lastSyncAt = 0;
+
+      const pushDraggedBox = (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastSyncAt < 60) return;
+        lastSyncAt = now;
+        socket.emit("overlay:config:update", {
+          captionBox: {
+            x: captionBoxState.x,
+            y: captionBoxState.y,
+            width: captionBoxState.width,
+            scale: captionBoxState.scale
+          }
+        });
+      };
+
+      shoutoutCaption.addEventListener("pointerdown", (event) => {
+        if (!captionBoxState.editMode) return;
+        event.preventDefault();
+        dragActive = true;
+        dragStartX = event.clientX;
+        dragStartY = event.clientY;
+        origBoxX = captionBoxState.x;
+        origBoxY = captionBoxState.y;
+        shoutoutCaption.classList.add("dragging");
+        try {
+          shoutoutCaption.setPointerCapture(event.pointerId);
+        } catch {}
+      });
+
+      shoutoutCaption.addEventListener("pointermove", (event) => {
+        if (!dragActive || !captionBoxState.editMode) return;
+        const stageRect = stageContainer.getBoundingClientRect();
+        if (!stageRect.width || !stageRect.height) return;
+        const dxPct = ((event.clientX - dragStartX) / stageRect.width) * 100;
+        const dyPct = ((event.clientY - dragStartY) / stageRect.height) * 100;
+        captionBoxState.x = Number(Math.max(0, Math.min(95, origBoxX + dxPct)).toFixed(1));
+        captionBoxState.y = Number(Math.max(0, Math.min(95, origBoxY + dyPct)).toFixed(1));
+        applyCaptionBoxLayout();
+        pushDraggedBox(false);
+      });
+
+      const endDrag = (event) => {
+        if (!dragActive) return;
+        dragActive = false;
+        shoutoutCaption.classList.remove("dragging");
+        try {
+          shoutoutCaption.releasePointerCapture(event.pointerId);
+        } catch {}
+        pushDraggedBox(true);
+      };
+
+      shoutoutCaption.addEventListener("pointerup", endDrag);
+      shoutoutCaption.addEventListener("pointercancel", endDrag);
+    }
+
+    const tierFanfareAudio = new Audio(TIER_FANFARE_AUDIO_SRC);
+    tierFanfareAudio.preload = "auto";
+    tierFanfareAudio.loop = false;
+
+    function setFanfareAudioDucking(active) {
+      if (fanfareDuckRestoreTimer) {
+        clearTimeout(fanfareDuckRestoreTimer);
+        fanfareDuckRestoreTimer = null;
+      }
+      fanfareDuckingActive = Boolean(active);
+      if (typeof syncAudioSpeedAndVolume === "function") {
+        syncAudioSpeedAndVolume();
+      }
+    }
+
+    tierFanfareAudio.addEventListener("ended", () => setFanfareAudioDucking(false));
+    tierFanfareAudio.addEventListener("error", () => setFanfareAudioDucking(false));
+
+    function playTierFanfareAudio() {
+      if (!state.soundEnabled) return;
+      try {
+        tierFanfareAudio.pause();
+        tierFanfareAudio.currentTime = 0;
+        tierFanfareAudio.volume = Math.max(0.45, Math.min(1, Number(state.soundVolume) || 0.9));
+        setFanfareAudioDucking(true);
+        fanfareDuckRestoreTimer = setTimeout(() => setFanfareAudioDucking(false), 5000);
+        const attempt = tierFanfareAudio.play();
+        if (attempt && typeof attempt.catch === "function") {
+          attempt.catch(() => setFanfareAudioDucking(false));
+        }
+      } catch {
+        setFanfareAudioDucking(false);
+      }
+    }
+
+    function hideShoutoutCaption(immediate = false) {
+      if (shoutoutHideTimer) {
+        clearTimeout(shoutoutHideTimer);
+        shoutoutHideTimer = null;
+      }
+      if (shoutoutExitTimer) {
+        clearTimeout(shoutoutExitTimer);
+        shoutoutExitTimer = null;
+      }
+      if (!shoutoutCaption) return;
+      if (captionBoxState.editMode && !immediate) return;
+      if (immediate) {
+        if (captionBoxState.editMode) return;
+        shoutoutCaption.classList.remove("tier-medium", "tier-big", "tier-super_big", "exiting");
+        shoutoutCaption.classList.add("hidden");
+        return;
+      }
+      shoutoutCaption.classList.add("exiting");
+      shoutoutExitTimer = setTimeout(() => {
+        if (captionBoxState.editMode) return;
+        shoutoutCaption.classList.remove("tier-medium", "tier-big", "tier-super_big", "exiting");
+        shoutoutCaption.classList.add("hidden");
+        shoutoutExitTimer = null;
+      }, 420);
+    }
+
+    function showShoutoutCaption(username, category, categoryLabel, { persist = false } = {}) {
+      if (!shoutoutCaption || !shoutoutLine) return;
+      if (shoutoutHideTimer) {
+        clearTimeout(shoutoutHideTimer);
+        shoutoutHideTimer = null;
+      }
+      if (shoutoutExitTimer) {
+        clearTimeout(shoutoutExitTimer);
+        shoutoutExitTimer = null;
+      }
+      applyCaptionBoxLayout();
+
+      const cleanHandle = String(username || "Invitado").startsWith("@")
+        ? String(username).trim()
+        : `@${String(username || "Invitado").trim()}`;
+
+      if (shoutoutCrown) {
+        shoutoutCrown.classList.toggle("hidden", category !== "super_big");
+      }
+      if (shoutoutKicker) {
+        shoutoutKicker.textContent =
+          category === "super_big"
+            ? "✦ ¡ATENCIÓN GENTE! ✦"
+            : category === "big"
+              ? "★ ¡ATENCIÓN GENTE! ★"
+              : "¡ATENCIÓN GENTE!";
+      }
+
+      shoutoutLine.innerHTML = "";
+      const segments = [
+        { text: "Tenemos a", cls: "" },
+        { text: cleanHandle, cls: "shoutout-user" },
+        { text: "de", cls: "" },
+        {
+          text:
+            category === "super_big"
+              ? `${categoryLabel} 👑`
+              : category === "big"
+                ? `${categoryLabel} ★`
+                : `${categoryLabel} ✦`,
+          cls: "shoutout-cat"
+        }
+      ];
+
+      segments.forEach((seg, idx) => {
+        const span = document.createElement("span");
+        span.className = `shoutout-word${seg.cls ? ` ${seg.cls}` : ""}`;
+        span.style.setProperty("--wdelay", `${(0.08 + idx * 0.11).toFixed(2)}s`);
+        span.textContent = seg.text;
+        shoutoutLine.appendChild(span);
+      });
+
+      shoutoutCaption.classList.remove("hidden", "exiting", "tier-medium", "tier-big", "tier-super_big");
+      void shoutoutCaption.offsetWidth;
+      shoutoutCaption.classList.add(`tier-${category}`);
+    }
+
+    function triggerCategoryShoutout(username, tierMeta) {
+      const cat = tierMeta?.category;
+      if (cat !== "medium" && cat !== "big" && cat !== "super_big") return;
+
+      const categoryNames = {
+        medium: "Los Tuanis",
+        big: "Super Tuanis",
+        super_big: "Los Patrones"
+      };
+      const label = categoryNames[cat] || tierMeta?.label || "Los Tuanis";
+
+      showShoutoutCaption(username, cat, label);
+
+      if (cat === "big" || cat === "super_big") {
+        playTierFanfareAudio();
+      }
+    }
+
+    function playTierChime(category) {
+      if (!state.soundEnabled) return;
+      if (!ensureLbAudio()) return;
+      if (category === "medium") {
+        // Warm 2-note amber bell flourish
+        playWarmBellNote(587.33, 0, 0.9, 0.14);
+        playWarmBellNote(880.0, 0.085, 1.1, 0.16);
+      } else if (category === "big") {
+        // Rich 4-note golden gallery chord
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((f, i) => playWarmBellNote(f, i * 0.075, 1.2 + i * 0.08, 0.19));
+      }
+    }
+
+    function clearPaperFlourishes() {
+      if (paperFoilSweep) {
+        paperFoilSweep.classList.remove("sweep-medium", "sweep-big", "sweep-super_big");
+      }
+      if (paperSparkles) {
+        paperSparkles.innerHTML = "";
+      }
+    }
+
+    function triggerPaperFlourish(category) {
+      if (!paperFoilSweep) return;
+      clearPaperFlourishes();
+
+      if (category === "medium") {
+        void paperFoilSweep.offsetWidth;
+        paperFoilSweep.classList.add("sweep-medium");
+        playTierChime("medium");
+      } else if (category === "big") {
+        void paperFoilSweep.offsetWidth;
+        paperFoilSweep.classList.add("sweep-big");
+        playTierChime("big");
+        if (paperSparkles) {
+          for (let i = 0; i < 7; i++) {
+            const dot = document.createElement("span");
+            dot.className = i % 3 === 0 ? "paper-sparkle star" : "paper-sparkle";
+            if (i % 3 === 0) dot.textContent = "✦";
+            const size = 4 + (i % 3) * 2;
+            dot.style.left = `${10 + ((i * 13 + 7) % 80)}%`;
+            dot.style.top = `${14 + ((i * 19 + 5) % 72)}%`;
+            dot.style.width = `${size}px`;
+            dot.style.height = `${size}px`;
+            dot.style.setProperty("--size", `${9 + (i % 3) * 2}px`);
+            dot.style.setProperty("--dur", `${2.4 + (i % 4) * 0.45}s`);
+            dot.style.setProperty("--delay", `${(i * 0.32).toFixed(2)}s`);
+            paperSparkles.appendChild(dot);
+          }
+        }
+      } else if (category === "super_big") {
+        void paperFoilSweep.offsetWidth;
+        paperFoilSweep.classList.add("sweep-super_big");
+        if (paperSparkles) {
+          for (let i = 0; i < 14; i++) {
+            const dot = document.createElement("span");
+            const isStar = i % 2 === 0;
+            dot.className = isStar ? "paper-sparkle star" : "paper-sparkle";
+            if (isStar) dot.textContent = i % 4 === 0 ? "✦" : "✧";
+            const size = 4 + (i % 4) * 2;
+            dot.style.left = `${6 + ((i * 17 + 11) % 88)}%`;
+            dot.style.top = `${10 + ((i * 23 + 9) % 78)}%`;
+            dot.style.width = `${size}px`;
+            dot.style.height = `${size}px`;
+            dot.style.setProperty("--size", `${10 + (i % 3) * 3}px`);
+            dot.style.setProperty("--dur", `${2.0 + (i % 5) * 0.38}s`);
+            dot.style.setProperty("--delay", `${(i * 0.2).toFixed(2)}s`);
+            paperSparkles.appendChild(dot);
+          }
+        }
+      }
+    }
+
     function playSuperBigChime() {
       if (!state.soundEnabled) return;
       if (!ensureLbAudio()) return;
@@ -867,7 +1181,8 @@
 
     function syncSingleAudio(audio) {
       audio.playbackRate = computeAudioPlaybackRate();
-      audio.volume = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+      const baseVol = Math.max(0, Math.min(1, Number(state.soundVolume) || 0));
+      audio.volume = fanfareDuckingActive ? baseVol * 0.22 : baseVol;
     }
 
     function syncAudioSpeedAndVolume() {
@@ -1095,6 +1410,52 @@
       return outCanvas;
     }
 
+    function drawRoyalFiligreeOnCanvas(ctx, W, H, isSuperBig) {
+      ctx.save();
+      const gold = isSuperBig ? "rgba(212, 155, 28, 0.72)" : "rgba(202, 148, 42, 0.42)";
+      const brightGold = isSuperBig ? "rgba(253, 224, 71, 0.85)" : "rgba(250, 204, 21, 0.5)";
+
+      // Delicate painted oval aura around the portrait
+      ctx.strokeStyle = gold;
+      ctx.lineWidth = isSuperBig ? 2.2 : 1.4;
+      ctx.beginPath();
+      ctx.ellipse(W * 0.5, H * 0.48, W * 0.44, H * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (isSuperBig) {
+        ctx.strokeStyle = brightGold;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.ellipse(W * 0.5, H * 0.48, W * 0.465, H * 0.475, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Ornate hand-inked golden corner flourishes
+        const corners = [
+          [14, 14, 1, 1],
+          [W - 14, 14, -1, 1],
+          [14, H - 14, 1, -1],
+          [W - 14, H - 14, -1, -1]
+        ];
+        ctx.strokeStyle = "rgba(180, 118, 16, 0.78)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        for (const [cx, cy, sx, sy] of corners) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy + sy * 28);
+          ctx.quadraticCurveTo(cx, cy, cx + sx * 28, cy);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cx + sx * 8, cy + sy * 8, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(234, 179, 8, 0.82)";
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     function buildProcessedSketch(img, tier) {
       const W = portraitCanvas.width;
       const H = portraitCanvas.height;
@@ -1132,6 +1493,20 @@
       const outData = oCtx.createImageData(W, H);
       const oPx = outData.data;
 
+      const isPaidTier = tier !== "bw" && tier !== "viewer";
+      let lineCanvas = null;
+      let lineCtx = null;
+      let lineData = null;
+      let lPx = null;
+      if (isPaidTier) {
+        lineCanvas = document.createElement("canvas");
+        lineCanvas.width = W;
+        lineCanvas.height = H;
+        lineCtx = lineCanvas.getContext("2d");
+        lineData = lineCtx.createImageData(W, H);
+        lPx = lineData.data;
+      }
+
       const anchors = [];
 
       for (let y = 1; y < H - 1; y++) {
@@ -1149,6 +1524,12 @@
             oPx[idx + 1] = 255;
             oPx[idx + 2] = 255;
             oPx[idx + 3] = 0;
+            if (lPx) {
+              lPx[idx] = 255;
+              lPx[idx + 1] = 255;
+              lPx[idx + 2] = 255;
+              lPx[idx + 3] = 0;
+            }
             continue;
           }
 
@@ -1165,8 +1546,25 @@
           const hatch2 = Math.cos((x - y * 1.2) * 0.85) * 10;
           const grain = hatch1 + hatch2;
 
+          // Build Stage-1 line-art underdrawing for all paid tiers
+          if (lPx) {
+            const inkStrength = Math.min(1, (edge * 1.35 + Math.max(0, 128 - lum[i]) * 0.45) / 215);
+            const paperR = 252;
+            const paperG = 247;
+            const paperB = 236;
+            // Warm sepia ink for small/medium, royal ochre-umber ink for big/super_big
+            const inkR = tier === "super_big" ? 96 : tier === "big" ? 78 : 66;
+            const inkG = tier === "super_big" ? 64 : tier === "big" ? 54 : 48;
+            const inkB = tier === "super_big" ? 26 : tier === "big" ? 32 : 36;
+            const mix = Math.max(0, Math.min(1, inkStrength * 0.88));
+            lPx[idx] = Math.round(paperR * (1 - mix) + inkR * mix);
+            lPx[idx + 1] = Math.round(paperG * (1 - mix) + inkG * mix);
+            lPx[idx + 2] = Math.round(paperB * (1 - mix) + inkB * mix);
+            lPx[idx + 3] = Math.round(Math.min(238, (45 + mix * 205) * edgeFade));
+          }
+
           if (tier === "bw" || tier === "viewer") {
-            // Free / Chat Viewers: Graphite / Charcoal (B&W)
+            // Viewer (0 coins): Raw Graphite / Charcoal (B&W)
             let shade = lum[i] * 1.06 + grain - edge * 0.85;
             shade = Math.max(18, Math.min(252, shade));
             const finalVal = Math.round(252 * (1 - edgeFade) + shade * edgeFade);
@@ -1175,18 +1573,19 @@
             oPx[idx + 2] = finalVal - 5;
             oPx[idx + 3] = Math.round(245 * edgeFade);
           } else if (tier === "small") {
-            // Small (1-99 coins): Warm Sepia & Soft Colored Pencil + crisp graphite linework
+            // Broderes (1-19 coins): Warm Sepia Ink & Soft Watercolor Wash
             const r = px[idx];
             const g = px[idx + 1];
             const b = px[idx + 2];
             const l = lum[i];
-            const sepR = Math.min(255, l * 1.08 + 14);
-            const sepG = Math.min(255, l * 0.96 + 4);
-            const sepB = Math.max(0, l * 0.82 - 8);
-            const colorMix = 0.48;
-            let cr = sepR * (1 - colorMix) + r * colorMix + grain * 0.78 - edge * 0.78;
-            let cg = sepG * (1 - colorMix) + g * colorMix + grain * 0.78 - edge * 0.78;
-            let cb = sepB * (1 - colorMix) + b * colorMix + grain * 0.78 - edge * 0.78;
+            const sepR = Math.min(255, l * 1.09 + 16);
+            const sepG = Math.min(255, l * 0.96 + 5);
+            const sepB = Math.max(0, l * 0.81 - 10);
+            const colorMix = 0.56;
+            const washBloom = Math.sin(x * 0.045) * Math.cos(y * 0.045) * 6;
+            let cr = sepR * (1 - colorMix) + r * colorMix + washBloom + grain * 0.62 - edge * 0.72;
+            let cg = sepG * (1 - colorMix) + g * colorMix + washBloom * 0.6 + grain * 0.62 - edge * 0.72;
+            let cb = sepB * (1 - colorMix) + b * colorMix - washBloom * 0.3 + grain * 0.62 - edge * 0.72;
 
             cr = Math.max(22, Math.min(252, cr));
             cg = Math.max(18, Math.min(246, cg));
@@ -1196,29 +1595,91 @@
             oPx[idx + 1] = Math.round(247 * (1 - edgeFade) + cg * edgeFade);
             oPx[idx + 2] = Math.round(238 * (1 - edgeFade) + cb * edgeFade);
             oPx[idx + 3] = Math.round(246 * edgeFade);
-          } else {
-            // Medium (100-999), Big (1,000-4,999), Super Big (5,000+)
+          } else if (tier === "medium") {
+            // Los Tuanis (20-99 coins): Vibrant Colored Pencil & Gouache with Studio Rim Light
             const r = px[idx];
             const g = px[idx + 1];
             const b = px[idx + 2];
             const avg = (r + g + b) / 3;
-            const satBoost =
-              tier === "super_big" ? 1.48 : tier === "big" ? 1.40 : 1.32;
-            const warmth = tier === "super_big" ? 6 : tier === "big" ? 4 : 2;
-            const edgeWeight = tier === "super_big" ? 0.62 : 0.65;
+            const satBoost = 1.42;
+            const rimGlow = Math.max(0, 1 - Math.abs(radialDist - 0.88) * 3.8) * 16;
+            const fineHatch = Math.sin((x * 1.15 + y * 0.85) * 0.55) * 7;
 
-            let cr = avg + (r - avg) * satBoost + warmth + grain * 0.68 - edge * edgeWeight;
-            let cg = avg + (g - avg) * satBoost + warmth * 0.5 + grain * 0.68 - edge * edgeWeight;
-            let cb = avg + (b - avg) * satBoost - warmth * 0.25 + grain * 0.68 - edge * edgeWeight;
+            let cr = avg + (r - avg) * satBoost + 5 + rimGlow + fineHatch - edge * 0.66;
+            let cg = avg + (g - avg) * satBoost + 2 + rimGlow * 0.72 + fineHatch - edge * 0.66;
+            let cb = avg + (b - avg) * satBoost - 1 + rimGlow * 0.25 + fineHatch - edge * 0.66;
 
-            cr = Math.max(20, Math.min(254, cr));
-            cg = Math.max(16, Math.min(250, cg));
+            cr = Math.max(18, Math.min(254, cr));
+            cg = Math.max(15, Math.min(250, cg));
             cb = Math.max(14, Math.min(246, cb));
 
-            oPx[idx] = Math.round(252 * (1 - edgeFade) + cr * edgeFade);
+            oPx[idx] = Math.round(253 * (1 - edgeFade) + cr * edgeFade);
             oPx[idx + 1] = Math.round(249 * (1 - edgeFade) + cg * edgeFade);
-            oPx[idx + 2] = Math.round(242 * (1 - edgeFade) + cb * edgeFade);
+            oPx[idx + 2] = Math.round(241 * (1 - edgeFade) + cb * edgeFade);
             oPx[idx + 3] = Math.round(250 * edgeFade);
+          } else if (tier === "big") {
+            // Super Tuanis (100-499 coins): Gallery Oil Pastel + Golden-Hour Rim + Gold-Leaf Flecks
+            const r = px[idx];
+            const g = px[idx + 1];
+            const b = px[idx + 2];
+            const avg = (r + g + b) / 3;
+            // Gentle gallery S-curve contrast
+            const contrast = (v) => ((v - 128) * 1.12 + 128);
+            const satBoost = 1.5;
+            const brushTex = Math.sin((x * 0.45 + y * 0.25)) * 5 + Math.cos((x * 0.2 - y * 0.5)) * 4;
+            const goldRim = Math.max(0, 1 - Math.abs(radialDist - 0.86) * 3.2) * 30;
+            const isGoldFleck = edge > 96 && lum[i] > 150 && ((x * 7 + y * 13) % 11 === 0);
+
+            let cr = contrast(avg + (r - avg) * satBoost) + 8 + goldRim + brushTex - edge * 0.56;
+            let cg = contrast(avg + (g - avg) * satBoost) + 4 + goldRim * 0.78 + brushTex - edge * 0.56;
+            let cb = contrast(avg + (b - avg) * satBoost) - 3 + goldRim * 0.12 + brushTex - edge * 0.56;
+
+            if (isGoldFleck) {
+              cr = 252;
+              cg = 216;
+              cb = 88;
+            }
+
+            cr = Math.max(16, Math.min(255, cr));
+            cg = Math.max(14, Math.min(251, cg));
+            cb = Math.max(12, Math.min(244, cb));
+
+            oPx[idx] = Math.round(254 * (1 - edgeFade) + cr * edgeFade);
+            oPx[idx + 1] = Math.round(250 * (1 - edgeFade) + cg * edgeFade);
+            oPx[idx + 2] = Math.round(240 * (1 - edgeFade) + cb * edgeFade);
+            oPx[idx + 3] = Math.round(252 * edgeFade);
+          } else {
+            // Las Bestias (500+ coins): Royal Renaissance Masterpiece + Gold-Leaf Gilding
+            const r = px[idx];
+            const g = px[idx + 1];
+            const b = px[idx + 2];
+            const avg = (r + g + b) / 3;
+            // Deep chiaroscuro gallery contrast + luminous golden highlights
+            const contrast = (v) => ((v - 124) * 1.18 + 126);
+            const satBoost = 1.56;
+            const oilStroke = Math.sin(x * 0.35 + Math.cos(y * 0.12) * 2.2) * 5;
+            const royalHalo = Math.max(0, 1 - Math.abs(radialDist - 0.85) * 2.9) * 42;
+            const highlightGold = lum[i] > 192 ? (lum[i] - 192) * 0.38 : 0;
+            const isGoldLeaf = edge > 84 && lum[i] > 142 && ((x * 11 + y * 17) % 9 === 0);
+
+            let cr = contrast(avg + (r - avg) * satBoost) + 10 + royalHalo + highlightGold + oilStroke - edge * 0.52;
+            let cg = contrast(avg + (g - avg) * satBoost) + 5 + royalHalo * 0.82 + highlightGold * 0.8 + oilStroke - edge * 0.52;
+            let cb = contrast(avg + (b - avg) * satBoost) - 4 + royalHalo * 0.14 + oilStroke - edge * 0.52;
+
+            if (isGoldLeaf) {
+              cr = 255;
+              cg = 224;
+              cb = 104;
+            }
+
+            cr = Math.max(14, Math.min(255, cr));
+            cg = Math.max(12, Math.min(252, cg));
+            cb = Math.max(10, Math.min(242, cb));
+
+            oPx[idx] = Math.round(255 * (1 - edgeFade) + cr * edgeFade);
+            oPx[idx + 1] = Math.round(250 * (1 - edgeFade) + cg * edgeFade);
+            oPx[idx + 2] = Math.round(238 * (1 - edgeFade) + cb * edgeFade);
+            oPx[idx + 3] = Math.round(254 * edgeFade);
           }
 
           if (x % 14 === 0 && y % 14 === 0 && edgeFade > 0.35 && (edge > 45 || lum[i] < 145)) {
@@ -1228,6 +1689,12 @@
       }
 
       oCtx.putImageData(outData, 0, 0);
+      if (tier === "big" || tier === "super_big") {
+        drawRoyalFiligreeOnCanvas(oCtx, W, H, tier === "super_big");
+      }
+      if (lineCtx && lineData) {
+        lineCtx.putImageData(lineData, 0, 0);
+      }
 
       anchors.sort((a, b) => a.nx * 0.7 + a.ny - (b.nx * 0.7 + b.ny));
       if (anchors.length < 12) {
@@ -1240,7 +1707,14 @@
         }
       }
 
-      return { sketchCanvas: outCanvas, anchors };
+      // Radial center-outward anchors for dramatic Big / Super Big oil blooms
+      const centerAnchors = [...anchors].sort((a, b) => {
+        const da = Math.hypot(a.nx - 0.5, a.ny - 0.44);
+        const db = Math.hypot(b.nx - 0.5, b.ny - 0.44);
+        return da - db;
+      });
+
+      return { sketchCanvas: outCanvas, lineArtCanvas: lineCanvas, anchors, centerAnchors };
     }
 
     // -----------------------------------------------------------------------
@@ -1273,12 +1747,19 @@
       if (giftSketchCtx) {
         giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
       }
+      if (giftTallyList) {
+        giftTallyList.classList.remove("visible");
+        giftTallyList.classList.add("hidden");
+        giftTallyList.innerHTML = "";
+      }
       if (giftGraciasMask) {
         giftGraciasMask.style.clipPath = "inset(0 100% 0 0)";
       }
       if (giftSketchNote) {
         giftSketchNote.classList.add("hidden");
       }
+      clearPaperFlourishes();
+      hideShoutoutCaption(true);
       applyPaperTierStyle(GIFT_TIERS.viewer);
 
       paperSheet.classList.remove("slide-out");
@@ -1290,13 +1771,76 @@
       await new Promise((r) => setTimeout(r, Math.max(250, Math.round(560 / swapScale))));
     }
 
-    function animatePortraitAndSignature(sketchCanvas, anchors, username, tierMeta, giftSketchCanvasImg) {
+    function renderGiftTallyList(gifts) {
+      if (!giftTallyList) return false;
+      giftTallyList.innerHTML = "";
+      giftTallyList.classList.remove("visible");
+      if (!Array.isArray(gifts) || gifts.length === 0) {
+        giftTallyList.classList.add("hidden");
+        return false;
+      }
+
+      const maxChips = 4;
+      const shown = gifts.slice(0, maxChips);
+      const extraCount = gifts.length - shown.length;
+
+      for (const item of shown) {
+        const chip = document.createElement("span");
+        chip.className = "gift-tally-chip";
+
+        const icon = document.createElement("img");
+        icon.className = "gift-tally-icon";
+        icon.alt = item.name || "Gift";
+        icon.src = resolveMediaUrl(item.pictureUrl || FALLBACK_GIFT_IMAGE) || FALLBACK_GIFT_IMAGE;
+        icon.onerror = () => {
+          if (icon.src !== FALLBACK_GIFT_IMAGE) {
+            icon.src = FALLBACK_GIFT_IMAGE;
+          }
+        };
+
+        const label = document.createElement("span");
+        label.className = "gift-tally-text";
+        const shortName = String(item.name || "Gift").trim().slice(0, 14);
+        const qty = Math.max(1, Math.round(Number(item.quantity) || 1));
+        label.textContent = `${shortName} ×${qty}`;
+
+        chip.appendChild(icon);
+        chip.appendChild(label);
+        giftTallyList.appendChild(chip);
+      }
+
+      if (extraCount > 0) {
+        const more = document.createElement("span");
+        more.className = "gift-tally-chip";
+        const moreText = document.createElement("span");
+        moreText.className = "gift-tally-text";
+        moreText.textContent = `+${extraCount} más`;
+        more.appendChild(moreText);
+        giftTallyList.appendChild(more);
+      }
+
+      giftTallyList.classList.remove("hidden");
+      return true;
+    }
+
+    function animatePortraitAndSignature(
+      sketchCanvas,
+      anchors,
+      username,
+      tierMeta,
+      giftSketchCanvasImg,
+      giftItems = [],
+      lineArtCanvas = null,
+      centerAnchors = null
+    ) {
       return new Promise((resolve) => {
         if (state.activeRaf) cancelAnimationFrame(state.activeRaf);
         const meta = tierMeta || GIFT_TIERS.viewer;
+        const tierCat = meta.category || "viewer";
         state.animationRunning = true;
         state.animationPhase = "drawing";
         state.activeTier = meta.isGift ? "color" : "bw";
+        clearPaperFlourishes();
         applyPaperTierStyle(meta);
         reportStatus(undefined, true);
 
@@ -1318,6 +1862,12 @@
         if (giftSketchCtx) {
           giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
         }
+        const hasGiftTally = hasGiftNote ? renderGiftTallyList(giftItems) : false;
+        if (!hasGiftTally && giftTallyList) {
+          giftTallyList.classList.remove("visible");
+          giftTallyList.classList.add("hidden");
+          giftTallyList.innerHTML = "";
+        }
         if (giftGraciasMask) {
           giftGraciasMask.style.clipPath = "inset(0 100% 0 0)";
         }
@@ -1336,6 +1886,32 @@
         let lastFrameTime = performance.now();
         let giftSketchPhaseStarted = false;
         let giftGraciasPhaseStarted = false;
+        let flourishTriggered = false;
+
+        const hasLineStage = Boolean(lineArtCanvas) && meta.isGift;
+        const lineStageRatio =
+          tierCat === "super_big"
+            ? 0.26
+            : tierCat === "big"
+              ? 0.3
+              : tierCat === "medium"
+                ? 0.36
+                : 0.42;
+        const gildStageRatio =
+          tierCat === "super_big" ? 0.76 : tierCat === "big" ? 0.83 : 1.0;
+
+        function drawGoldGlint(ctx, gx, gy, radius, intensity = 0.75) {
+          ctx.save();
+          const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
+          grad.addColorStop(0, `rgba(255, 251, 235, ${intensity})`);
+          grad.addColorStop(0.35, `rgba(253, 224, 71, ${intensity * 0.7})`);
+          grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
 
         function frame(now) {
           const rawDt = Math.max(0, Math.min(100, now - lastFrameTime));
@@ -1351,43 +1927,134 @@
 
           if (elapsed < portraitUnits) {
             const progress = Math.max(0, Math.min(1, elapsed / portraitUnits));
-            const safeAnchors =
+            const diagAnchors =
               Array.isArray(anchors) && anchors.length > 0
                 ? anchors
                 : [{ nx: 0.5, ny: 0.5, weight: 100 }];
-            const anchorIdx = Math.max(
-              0,
-              Math.min(safeAnchors.length - 1, Math.floor(progress * safeAnchors.length))
-            );
-            const anchor = safeAnchors[anchorIdx] || { nx: 0.5, ny: 0.5, weight: 100 };
+            const radialAnchors =
+              Array.isArray(centerAnchors) && centerAnchors.length > 0
+                ? centerAnchors
+                : diagAnchors;
 
-            const flickPhase = elapsed * 0.055;
-            const flickAmp = (1 - progress * 0.35) * 0.045;
-            const strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
-            const strokeNy = Math.max(
-              0.08,
-              Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.35) * flickAmp * 0.85)
-            );
+            let strokeNx = 0.5;
+            let strokeNy = 0.5;
+            let tilt = 0;
 
-            const brushRadius = 38 + (1 - progress) * 18;
-            const cx = strokeNx * portraitCanvas.width;
-            const cy = strokeNy * portraitCanvas.height;
+            if (hasLineStage && progress < lineStageRatio) {
+              // STAGE 1: Crisp ink / sepia underdrawing pass
+              const stageP = progress / lineStageRatio;
+              const activeSet =
+                tierCat === "super_big" || tierCat === "big" ? radialAnchors : diagAnchors;
+              const anchorIdx = Math.max(
+                0,
+                Math.min(activeSet.length - 1, Math.floor(stageP * activeSet.length))
+              );
+              const anchor = activeSet[anchorIdx] || { nx: 0.5, ny: 0.5 };
+              const flickPhase = elapsed * 0.072;
+              const flickAmp = 0.032;
+              strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
+              strokeNy = Math.max(0.08, Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.4) * flickAmp * 0.8));
 
-            portraitCtx.save();
-            portraitCtx.beginPath();
-            portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
-            portraitCtx.clip();
-            portraitCtx.drawImage(sketchCanvas, 0, 0);
-            portraitCtx.restore();
+              const lineRadius = 30 + (1 - stageP) * 12;
+              const cx = strokeNx * portraitCanvas.width;
+              const cy = strokeNy * portraitCanvas.height;
 
-            if (progress > 0.88) {
-              portraitCtx.globalAlpha = (progress - 0.88) / 0.12;
+              portraitCtx.save();
+              portraitCtx.beginPath();
+              portraitCtx.arc(cx, cy, lineRadius, 0, Math.PI * 2);
+              portraitCtx.clip();
+              portraitCtx.drawImage(lineArtCanvas, 0, 0);
+              portraitCtx.restore();
+
+              tilt = Math.sin(flickPhase * 0.6) * 4.2;
+            } else if (hasLineStage && progress < gildStageRatio) {
+              // STAGE 2: Lush watercolor / colored-pencil / painterly oil color fill pass
+              const stageP = (progress - lineStageRatio) / Math.max(0.01, gildStageRatio - lineStageRatio);
+              const useRadial = tierCat === "super_big" || tierCat === "big";
+              const activeSet = useRadial ? radialAnchors : diagAnchors;
+              const anchorIdx = Math.max(
+                0,
+                Math.min(activeSet.length - 1, Math.floor(stageP * activeSet.length))
+              );
+              const anchor = activeSet[anchorIdx] || { nx: 0.5, ny: 0.5 };
+
+              const flickPhase = elapsed * (useRadial ? 0.052 : 0.06);
+              const flickAmp = (1 - stageP * 0.3) * (useRadial ? 0.055 : 0.048);
+              strokeNx = Math.max(0.06, Math.min(0.94, anchor.nx + Math.cos(flickPhase) * flickAmp));
+              strokeNy = Math.max(0.06, Math.min(0.94, anchor.ny + Math.sin(flickPhase * 1.3) * flickAmp * 0.85));
+
+              const brushRadius = (useRadial ? 44 : 40) + (1 - stageP) * 20;
+              const cx = strokeNx * portraitCanvas.width;
+              const cy = strokeNy * portraitCanvas.height;
+
+              portraitCtx.save();
+              portraitCtx.beginPath();
+              portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
+              portraitCtx.clip();
               portraitCtx.drawImage(sketchCanvas, 0, 0);
-              portraitCtx.globalAlpha = 1;
+              portraitCtx.restore();
+
+              if (stageP > 0.84) {
+                portraitCtx.globalAlpha = (stageP - 0.84) / 0.16;
+                portraitCtx.drawImage(sketchCanvas, 0, 0);
+                portraitCtx.globalAlpha = 1;
+              }
+
+              tilt = Math.sin(flickPhase * 0.5) * 3.8;
+            } else if (hasLineStage && gildStageRatio < 1.0) {
+              // STAGE 3 (Super Tuanis & Las Bestias): Gold-Leaf Gilding & Royal Halo Pass
+              if (!flourishTriggered) {
+                flourishTriggered = true;
+                triggerPaperFlourish(tierCat);
+              }
+              const stageP = (progress - gildStageRatio) / Math.max(0.01, 1 - gildStageRatio);
+              const angle = -Math.PI * 0.5 + stageP * Math.PI * (tierCat === "super_big" ? 2.6 : 2.1);
+              strokeNx = 0.5 + Math.cos(angle) * 0.42;
+              strokeNy = 0.48 + Math.sin(angle) * 0.43;
+
+              portraitCtx.drawImage(sketchCanvas, 0, 0);
+              const gx = strokeNx * portraitCanvas.width;
+              const gy = strokeNy * portraitCanvas.height;
+              drawGoldGlint(portraitCtx, gx, gy, tierCat === "super_big" ? 24 : 18, 0.82);
+
+              tilt = Math.cos(angle) * 4.5;
+            } else {
+              // Baseline Viewer (B&W): Single-pass graphite sketch
+              const anchorIdx = Math.max(
+                0,
+                Math.min(diagAnchors.length - 1, Math.floor(progress * diagAnchors.length))
+              );
+              const anchor = diagAnchors[anchorIdx] || { nx: 0.5, ny: 0.5, weight: 100 };
+
+              const flickPhase = elapsed * 0.055;
+              const flickAmp = (1 - progress * 0.35) * 0.045;
+              strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
+              strokeNy = Math.max(
+                0.08,
+                Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.35) * flickAmp * 0.85)
+              );
+
+              const brushRadius = 38 + (1 - progress) * 18;
+              const cx = strokeNx * portraitCanvas.width;
+              const cy = strokeNy * portraitCanvas.height;
+
+              portraitCtx.save();
+              portraitCtx.beginPath();
+              portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
+              portraitCtx.clip();
+              portraitCtx.drawImage(sketchCanvas, 0, 0);
+              portraitCtx.restore();
+
+              if (progress > 0.88) {
+                portraitCtx.globalAlpha = (progress - 0.88) / 0.12;
+                portraitCtx.drawImage(sketchCanvas, 0, 0);
+                portraitCtx.globalAlpha = 1;
+              }
+
+              tilt = Math.sin(flickPhase * 0.5) * 3.5;
             }
 
             const stagePt = getStageCoordinatesForNormalized(strokeNx, strokeNy, portraitCanvas);
-            const tilt = Math.sin(flickPhase * 0.5) * 3.5;
             moveHandToStagePoint(stagePt.x, stagePt.y, tilt, "drawing");
 
             state.activeRaf = requestAnimationFrame(frame);
@@ -1395,6 +2062,10 @@
             if (state.animationPhase !== "writingName") {
               state.animationPhase = "writingName";
               startWritingSound();
+              if (!flourishTriggered && (tierCat === "medium" || tierCat === "big" || tierCat === "super_big")) {
+                flourishTriggered = true;
+                triggerPaperFlourish(tierCat);
+              }
             }
             portraitCtx.drawImage(sketchCanvas, 0, 0);
 
@@ -1461,6 +2132,9 @@
               state.animationPhase = "writingName";
               startWritingSound();
               giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+              if (hasGiftTally && giftTallyList) {
+                giftTallyList.classList.add("visible");
+              }
             }
 
             const tProg = Math.min(
@@ -1489,6 +2163,9 @@
             signatureRevealMask.style.clipPath = "inset(0 0% 0 0)";
             if (hasGiftNote) {
               giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
+              if (hasGiftTally && giftTallyList) {
+                giftTallyList.classList.add("visible");
+              }
               giftGraciasMask.style.clipPath = "inset(0 0% 0 0)";
             }
             parkHandResting();
@@ -1538,56 +2215,115 @@
       if (state.isBusy || state.animationPaused || state.queue.length === 0) return;
       state.isBusy = true;
 
-      while (state.queue.length > 0) {
-        if (state.animationPaused) break;
+      try {
+        while (state.queue.length > 0) {
+          if (state.animationPaused) break;
 
-        const job = state.queue.shift();
-        const tierMeta = job.tierMeta || resolveGiftTier(job);
-        reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+          const job = state.queue.shift();
+          const tierMeta = job.tierMeta || resolveGiftTier(job);
+          reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
 
-        await swapPaperSheet();
+          try {
+            await swapPaperSheet();
+            if (state.animationPaused) {
+              await waitWhilePaused();
+            }
+
+            if (tierMeta.category === "super_big") {
+              triggerSuperBigCelebration();
+            }
+
+            if (
+              tierMeta.category === "medium" ||
+              tierMeta.category === "big" ||
+              tierMeta.category === "super_big"
+            ) {
+              triggerCategoryShoutout(job.name, tierMeta);
+            }
+
+            reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+            const img = await loadImageSafe(job.avatar);
+            const { sketchCanvas, lineArtCanvas, anchors, centerAnchors } = buildProcessedSketch(
+              img,
+              tierMeta.category
+            );
+            let giftSketchImg = null;
+            if (tierMeta.isGift) {
+              const loadedGift = await loadImageSafe(
+                job.giftPictureUrl || FALLBACK_GIFT_IMAGE,
+                FALLBACK_GIFT_IMAGE
+              );
+              giftSketchImg = buildProcessedGiftSketch(loadedGift);
+            }
+            await animatePortraitAndSignature(
+              sketchCanvas,
+              anchors,
+              job.name,
+              tierMeta,
+              giftSketchImg,
+              job.gifts || [],
+              lineArtCanvas,
+              centerAnchors
+            );
+
+            if (tierMeta.isGift && tierMeta.holdMs > 0) {
+              const holdSecs = (tierMeta.holdMs / 1000).toFixed(tierMeta.holdMs % 1000 === 0 ? 0 : 1);
+              reportStatus(`Showcasing ${job.name} (${tierMeta.label} · ${holdSecs}s)…`, false);
+              await waitPausable(tierMeta.holdMs);
+            } else {
+              reportStatus(`Finished ${job.name}!`, false);
+              const restDelayMs = Math.max(220, Math.round(950 / getQueueSpeedBoost()));
+              await waitPausable(restDelayMs);
+            }
+          } catch (jobErr) {
+            console.error("[OVERLAY] Error drawing portrait:", jobErr);
+            stopAllPencilSounds();
+            state.animationRunning = false;
+            state.animationPhase = "idle";
+          }
+        }
+      } finally {
+        state.isBusy = false;
+        syncAudioSpeedAndVolume();
         if (state.animationPaused) {
-          await waitWhilePaused();
-        }
-
-        if (tierMeta.category === "super_big") {
-          triggerSuperBigCelebration();
-        }
-
-        reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
-        const img = await loadImageSafe(job.avatar);
-        const { sketchCanvas, anchors } = buildProcessedSketch(img, tierMeta.category);
-        let giftSketchImg = null;
-        if (tierMeta.isGift) {
-          const loadedGift = await loadImageSafe(
-            job.giftPictureUrl || FALLBACK_GIFT_IMAGE,
-            FALLBACK_GIFT_IMAGE
-          );
-          giftSketchImg = buildProcessedGiftSketch(loadedGift);
-        }
-        await animatePortraitAndSignature(sketchCanvas, anchors, job.name, tierMeta, giftSketchImg);
-
-        if (tierMeta.isGift && tierMeta.holdMs > 0) {
-          const holdSecs = (tierMeta.holdMs / 1000).toFixed(tierMeta.holdMs % 1000 === 0 ? 0 : 1);
-          reportStatus(`Showcasing ${job.name} (${tierMeta.label} · ${holdSecs}s)…`, false);
-          await waitPausable(tierMeta.holdMs);
+          reportStatus(getPausedStatusText(), false);
         } else {
-          reportStatus(`Finished ${job.name}!`, false);
-          const restDelayMs = Math.max(220, Math.round(950 / getQueueSpeedBoost()));
-          await waitPausable(restDelayMs);
+          reportStatus("Ready for TikTok Live", false);
         }
-      }
-
-      state.isBusy = false;
-      syncAudioSpeedAndVolume();
-      if (state.animationPaused) {
-        reportStatus(getPausedStatusText(), false);
-      } else {
-        reportStatus("Ready for TikTok Live", false);
       }
     }
 
+    function insertJobByPriority(job) {
+      // Priority queue insertion:
+      // Super Big (4) -> Big (3) -> Medium (2) -> Small (1) -> Viewer (0)
+      // Within the same priority tier, jobs stay in strict FIFO order.
+      const insertIdx = state.queue.findIndex((item) => (item.priority || 0) < (job.priority || 0));
+      if (insertIdx === -1) {
+        state.queue.push(job);
+      } else {
+        state.queue.splice(insertIdx, 0, job);
+      }
+    }
+
+    function mergeGiftIntoList(list, incoming) {
+      if (!incoming) return list;
+      const next = Array.isArray(list) ? list : [];
+      const existing = next.find((g) => g.key === incoming.key);
+      if (existing) {
+        existing.quantity += incoming.quantity;
+        existing.coins += incoming.coins;
+        if (incoming.pictureUrl && !existing.pictureUrl) {
+          existing.pictureUrl = incoming.pictureUrl;
+        }
+      } else {
+        next.push({ ...incoming });
+      }
+      next.sort((a, b) => (b.coins || 0) - (a.coins || 0) || (b.quantity || 0) - (a.quantity || 0));
+      return next;
+    }
+
     function enqueueDrawing({
+      userId,
       avatar,
       name,
       tier,
@@ -1595,36 +2331,114 @@
       coins,
       giftName,
       giftPictureUrl,
-      badgeOverride
+      quantity,
+      badgeOverride,
+      isTop3Reward = false
     }) {
       const rawName = (name && String(name).trim()) || "Viewer";
       const safeName = rawName.startsWith("@") ? rawName : `@${rawName}`;
+      const userKey = String(userId || safeName.replace(/^@/, ""))
+        .trim()
+        .toLowerCase();
       const baseMeta = resolveGiftTier({ giftCategory, coins, tier });
       const tierMeta = badgeOverride
         ? { ...baseMeta, badgeText: badgeOverride, label: badgeOverride }
         : baseMeta;
+      const incomingCoins = Math.max(0, Math.round(Number(coins) || 0));
+      const incomingQty = Math.max(1, Math.round(Number(quantity) || 1));
+      const incomingGiftItem =
+        tierMeta.isGift && !isTop3Reward
+          ? {
+              key: String(giftName || "Gift").trim().toLowerCase(),
+              name: String(giftName || "Gift").trim() || "Gift",
+              pictureUrl: giftPictureUrl || null,
+              quantity: incomingQty,
+              coins: incomingCoins
+            }
+          : null;
+
+      // Merge / upgrade if this viewer already has a pending portrait in the queue.
+      const existingIdx = state.queue.findIndex((item) => item.userKey === userKey);
+      if (existingIdx !== -1) {
+        const existing = state.queue[existingIdx];
+        if (avatar && (!existing.avatar || existing.avatar === FALLBACK_PORTRAIT)) {
+          existing.avatar = avatar;
+        }
+        if (!tierMeta.isGift) {
+          // Viewer already queued (as B&W or Gifter) — ignore duplicate join.
+          return;
+        }
+
+        state.queue.splice(existingIdx, 1);
+        const prevPriority = existing.priority || 0;
+        existing.coins = (existing.coins || 0) + incomingCoins;
+        existing.gifts = mergeGiftIntoList(existing.gifts || [], incomingGiftItem);
+
+        const coinResolvedMeta = resolveGiftTier({ coins: existing.coins, tier: "color" });
+        let bestMeta = coinResolvedMeta;
+        if ((tierMeta.priority || 0) > (bestMeta.priority || 0)) {
+          bestMeta = tierMeta;
+        }
+        if ((existing.tierMeta?.priority || 0) > (bestMeta.priority || 0)) {
+          bestMeta = existing.tierMeta;
+        }
+        if (badgeOverride && bestMeta.category === "small") {
+          bestMeta = { ...bestMeta, badgeText: badgeOverride, label: badgeOverride };
+        }
+
+        existing.tier = "color";
+        existing.tierMeta = bestMeta;
+        existing.giftCategory = bestMeta.category;
+        existing.priority = bestMeta.priority;
+
+        const leadGift = existing.gifts[0];
+        if (leadGift) {
+          existing.giftName = leadGift.name;
+          existing.giftPictureUrl = leadGift.pictureUrl || existing.giftPictureUrl;
+        } else if (giftPictureUrl) {
+          existing.giftName = giftName || existing.giftName;
+          existing.giftPictureUrl = giftPictureUrl;
+        }
+
+        if (bestMeta.category === "super_big" && prevPriority < 4) {
+          triggerSuperBigCelebration();
+          pushTopGifter({
+            userId: userKey,
+            username: safeName,
+            avatarUrl: existing.avatar,
+            giftPictureUrl: existing.giftPictureUrl,
+            category: "super_big",
+            giftName: existing.giftName || "Gift"
+          });
+        }
+
+        insertJobByPriority(existing);
+        syncAudioSpeedAndVolume();
+        if (state.animationPaused) {
+          reportStatus(getPausedStatusText(), state.isDrawing);
+        } else {
+          reportStatus();
+          processQueue();
+        }
+        return;
+      }
+
       const job = {
+        userKey,
         avatar: avatar || FALLBACK_PORTRAIT,
         name: safeName,
         tier: tierMeta.isGift ? "color" : "bw",
         giftCategory: tierMeta.category,
         priority: tierMeta.priority,
-        coins: Number(coins) || 0,
+        coins: incomingCoins,
         tierMeta,
         giftName: giftName || null,
         giftPictureUrl: giftPictureUrl || null,
+        gifts: incomingGiftItem ? [incomingGiftItem] : [],
         enqueuedAt: Date.now()
       };
 
-      // Priority queue insertion:
-      // Super Big (4) -> Big (3) -> Medium (2) -> Small (1) -> Viewer (0)
-      // Within the same priority tier, jobs stay in strict FIFO order.
-      const insertIdx = state.queue.findIndex((item) => (item.priority || 0) < job.priority);
-      if (insertIdx === -1) {
-        state.queue.push(job);
-      } else {
-        state.queue.splice(insertIdx, 0, job);
-      }
+      insertJobByPriority(job);
 
       syncAudioSpeedAndVolume();
       if (state.animationPaused) {
@@ -1753,6 +2567,18 @@
         if (changed) refreshActiveHandCalibration("writingName");
       }
 
+      if (cfg.captionBox && typeof cfg.captionBox === "object") {
+        if (Number.isFinite(Number(cfg.captionBox.x))) captionBoxState.x = Number(cfg.captionBox.x);
+        if (Number.isFinite(Number(cfg.captionBox.y))) captionBoxState.y = Number(cfg.captionBox.y);
+        if (Number.isFinite(Number(cfg.captionBox.width))) captionBoxState.width = Number(cfg.captionBox.width);
+        if (Number.isFinite(Number(cfg.captionBox.scale))) captionBoxState.scale = Number(cfg.captionBox.scale);
+        applyCaptionBoxLayout();
+      }
+
+      if (typeof cfg.captionEditMode === "boolean" && cfg.captionEditMode !== captionBoxState.editMode) {
+        setCaptionEditMode(cfg.captionEditMode);
+      }
+
       const nextBg = cfg.customBackgroundUrl || DEFAULT_DESK_BG;
       if (deskPhotoBg && deskPhotoBg.getAttribute("data-src") !== nextBg) {
         deskPhotoBg.setAttribute("data-src", nextBg);
@@ -1841,6 +2667,7 @@
       if (!event) return;
       if (event.type === "join") {
         enqueueDrawing({
+          userId: event.viewer?.id || event.entry?.userId,
           avatar: event.viewer?.avatarUrl || event.entry?.avatarUrl,
           name: event.viewer?.username || event.entry?.username || "Viewer",
           tier: "bw",
@@ -1848,10 +2675,12 @@
           coins: 0
         });
       } else if (event.type === "gift") {
+        const userId = event.viewer?.id || event.entry?.userId;
         const avatarUrl = event.viewer?.avatarUrl || event.entry?.avatarUrl;
         const username = event.viewer?.username || event.entry?.username || "Gifter";
         const giftPictureUrl = event.gift?.pictureUrl || event.entry?.giftPictureUrl || null;
         const giftName = event.gift?.name || event.entry?.giftName || "Gift";
+        const quantity = Math.max(1, Number(event.gift?.quantity ?? event.entry?.quantity ?? 1));
         const coins = Number(event.gift?.coins ?? event.gift?.score ?? event.entry?.score ?? 1);
         const giftCategory = event.gift?.category || event.entry?.category || undefined;
         const tierMeta = resolveGiftTier({ giftCategory, coins, tier: "color" });
@@ -1861,7 +2690,7 @@
         }
 
         pushTopGifter({
-          userId: event.viewer?.id || event.entry?.userId || username,
+          userId: userId || username,
           username,
           avatarUrl,
           giftPictureUrl,
@@ -1870,16 +2699,19 @@
         });
 
         enqueueDrawing({
+          userId,
           avatar: avatarUrl,
           name: username,
           tier: "color",
           giftCategory: tierMeta.category,
           coins,
           giftName,
-          giftPictureUrl
+          giftPictureUrl,
+          quantity
         });
       } else if (event.type === "top3_reward") {
         const rank = Math.max(1, Math.min(3, Number(event.rank) || 1));
+        const userId = event.viewer?.id;
         const avatarUrl = event.viewer?.avatarUrl || null;
         const username = event.viewer?.username || `Top${rank}`;
         const trophySvg = createTopRankTrophySvg(rank);
@@ -1889,7 +2721,7 @@
         }
 
         pushTopGifter({
-          userId: event.viewer?.id || username,
+          userId: userId || username,
           username,
           avatarUrl,
           giftPictureUrl: trophySvg,
@@ -1898,6 +2730,7 @@
         });
 
         enqueueDrawing({
+          userId,
           avatar: avatarUrl,
           name: username,
           tier: "color",
@@ -1905,7 +2738,8 @@
           coins: 1,
           giftName: `Top #${rank}`,
           giftPictureUrl: trophySvg,
-          badgeOverride: `TOP #${rank} · BRODERES`
+          badgeOverride: `TOP #${rank} · BRODERES`,
+          isTop3Reward: true
         });
       }
     });

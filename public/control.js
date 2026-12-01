@@ -9,6 +9,7 @@ const AVATAR_COLORS = ["#7c3aed", "#ec4899", "#06b6d4", "#f59e0b", "#10b981", "#
 
 const DEFAULT_DRAW_HAND = { dx: 61, dy: 20, scale: 1.09, rot: 7 };
 const DEFAULT_NAME_HAND = { dx: 10, dy: 11, scale: 1.09, rot: 7 };
+const DEFAULT_CAPTION_BOX = { x: 35.2, y: 81.6, width: 63, scale: 1.0 };
 
 let currentTikTokStatus = "disconnected";
 let eventHistory = [];
@@ -21,6 +22,8 @@ let overlayConfig = {
   soundVolume: 0.65,
   handAdj: { ...DEFAULT_DRAW_HAND },
   writingNameHandPosition: { ...DEFAULT_NAME_HAND },
+  captionBox: { ...DEFAULT_CAPTION_BOX },
+  captionEditMode: false,
   customBackgroundUrl: null,
   customBackgroundName: null,
   customHandUrl: null,
@@ -82,7 +85,8 @@ function saveCalibrationLocally() {
         soundEnabled: overlayConfig.soundEnabled,
         soundVolume: overlayConfig.soundVolume,
         handAdj: overlayConfig.handAdj,
-        writingNameHandPosition: overlayConfig.writingNameHandPosition
+        writingNameHandPosition: overlayConfig.writingNameHandPosition,
+        captionBox: overlayConfig.captionBox
       })
     );
   } catch {}
@@ -228,8 +232,14 @@ function syncConfigUI(cfg) {
     writingNameHandPosition: {
       ...overlayConfig.writingNameHandPosition,
       ...(cfg.writingNameHandPosition || {})
+    },
+    captionBox: {
+      ...DEFAULT_CAPTION_BOX,
+      ...overlayConfig.captionBox,
+      ...(cfg.captionBox || {})
     }
   };
+  saveCalibrationLocally();
 
   if (document.activeElement !== $("speed-slider")) {
     $("speed-slider").value = overlayConfig.speedMultiplier;
@@ -261,6 +271,21 @@ function syncConfigUI(cfg) {
   $("nhs-v").textContent = Math.round(name.scale * 100);
   $("nhr").value = Math.round(name.rot);
   $("nhr-v").textContent = Math.round(name.rot);
+
+  const cap = overlayConfig.captionBox || DEFAULT_CAPTION_BOX;
+  if ($("capx") && document.activeElement !== $("capx")) $("capx").value = cap.x;
+  if ($("capx-v")) $("capx-v").textContent = Math.round(cap.x);
+  if ($("capy") && document.activeElement !== $("capy")) $("capy").value = cap.y;
+  if ($("capy-v")) $("capy-v").textContent = Math.round(cap.y);
+  if ($("capw") && document.activeElement !== $("capw")) $("capw").value = cap.width;
+  if ($("capw-v")) $("capw-v").textContent = Math.round(cap.width);
+  if ($("caps") && document.activeElement !== $("caps")) $("caps").value = Math.round(cap.scale * 100);
+  if ($("caps-v")) $("caps-v").textContent = Math.round(cap.scale * 100);
+  if ($("caption-drag-toggle-btn")) {
+    $("caption-drag-toggle-btn").textContent = overlayConfig.captionEditMode
+      ? "Drag Mode: On"
+      : "Drag Mode: Off";
+  }
 
   $("background-status").textContent = overlayConfig.customBackgroundUrl
     ? `Background changed: ${overlayConfig.customBackgroundName || "Custom image"}`
@@ -322,6 +347,45 @@ bindHandCalibration(
   "writingNameHandPosition",
   DEFAULT_NAME_HAND
 );
+
+function pushCaptionBoxFromSliders() {
+  const nextBox = {
+    x: Number((parseFloat($("capx")?.value) || 0).toFixed(1)),
+    y: Number((parseFloat($("capy")?.value) || 0).toFixed(1)),
+    width: Number((parseFloat($("capw")?.value) || 63).toFixed(1)),
+    scale: Number(((parseFloat($("caps")?.value) || 100) / 100).toFixed(2))
+  };
+  if ($("capx-v")) $("capx-v").textContent = Math.round(nextBox.x);
+  if ($("capy-v")) $("capy-v").textContent = Math.round(nextBox.y);
+  if ($("capw-v")) $("capw-v").textContent = Math.round(nextBox.width);
+  if ($("caps-v")) $("caps-v").textContent = Math.round(nextBox.scale * 100);
+  pushConfigPatch({ captionBox: nextBox });
+}
+
+["capx", "capy", "capw", "caps"].forEach((id) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("input", pushCaptionBoxFromSliders);
+  el.addEventListener("change", pushCaptionBoxFromSliders);
+});
+
+if ($("caption-drag-toggle-btn")) {
+  $("caption-drag-toggle-btn").addEventListener("click", () => {
+    const next = !overlayConfig.captionEditMode;
+    overlayConfig.captionEditMode = next;
+    $("caption-drag-toggle-btn").textContent = next ? "Drag Mode: On" : "Drag Mode: Off";
+    pushConfigPatch({ captionEditMode: next });
+    if (next && desktopApi && desktopApi.isDesktop) {
+      desktopApi.focusOverlay();
+    }
+  });
+}
+
+if ($("reset-caption-box-btn")) {
+  $("reset-caption-box-btn").addEventListener("click", () => {
+    pushConfigPatch({ captionBox: { ...DEFAULT_CAPTION_BOX } });
+  });
+}
 
 function handleSpeedSliderUpdate(event) {
   const speed = Math.max(0.4, Math.min(3.0, parseFloat(event.target.value) || 0.65));
@@ -686,7 +750,7 @@ function createProceduralPortraitDataUrl(variant) {
 }
 
 const SAMPLE_PROFILES = [
-  { name: "@Aria_Vibes", category: "medium", src: createProceduralPortraitDataUrl(0) },
+  { name: "@Fran_tardencilla", category: "medium", src: "/assets/default-portrait.jpg" },
   { name: "@Leo_Creates", category: "viewer", src: createProceduralPortraitDataUrl(1) },
   { name: "@Maya_Studio", category: "big", src: createProceduralPortraitDataUrl(2) }
 ];
@@ -770,11 +834,63 @@ const SAMPLE_CROWN_GIFT =
     `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><path d="M18 86 L24 38 L46 58 L60 26 L74 58 L96 38 L102 86 Z" fill="#facc15" stroke="#92400e" stroke-width="4" stroke-linejoin="round"/><rect x="18" y="84" width="84" height="14" rx="5" fill="#d97706" stroke="#78350f" stroke-width="3.5"/><circle cx="60" cy="24" r="7" fill="#fef08a" stroke="#92400e" stroke-width="2.5"/><circle cx="24" cy="36" r="5.5" fill="#fef08a" stroke="#92400e" stroke-width="2"/><circle cx="96" cy="36" r="5.5" fill="#fef08a" stroke="#92400e" stroke-width="2"/><circle cx="60" cy="70" r="6" fill="#ef4444"/></svg>`
   );
 
+const SAMPLE_DOUGHNUT_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="42" fill="#d97706" stroke="#78350f" stroke-width="4"/><path d="M22 56 C26 30 44 20 60 20 C78 20 96 32 98 54 C94 64 84 58 78 66 C72 72 64 62 56 68 C48 74 38 62 30 66 C24 68 20 62 22 56 Z" fill="#f472b6" stroke="#be185d" stroke-width="3"/><circle cx="60" cy="60" r="15" fill="#fdfbf7" stroke="#78350f" stroke-width="3.5"/><rect x="40" y="34" width="9" height="4" rx="2" transform="rotate(-25 44 36)" fill="#fde047"/><rect x="68" y="32" width="9" height="4" rx="2" transform="rotate(20 72 34)" fill="#38bdf8"/><rect x="80" y="48" width="9" height="4" rx="2" transform="rotate(-15 84 50)" fill="#4ade80"/><rect x="34" y="48" width="9" height="4" rx="2" transform="rotate(35 38 50)" fill="#ffffff"/></svg>`
+  );
+
+const SAMPLE_MONEY_GUN_GIFT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect x="20" y="44" width="66" height="28" rx="8" fill="#ef4444" stroke="#7f1d1d" stroke-width="4"/><path d="M36 72 L28 100 L48 100 L54 72 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="3.5"/><rect x="78" y="34" width="24" height="14" rx="3" transform="rotate(-18 90 41)" fill="#22c55e" stroke="#14532d" stroke-width="2.5"/><rect x="82" y="54" width="24" height="14" rx="3" transform="rotate(14 94 61)" fill="#4ade80" stroke="#14532d" stroke-width="2.5"/><text x="90" y="44" font-size="10" font-weight="bold" fill="#14532d" text-anchor="middle">$</text></svg>`
+  );
+
+const SIM_GIFT_CATALOG = {
+  rose: { giftName: "Rose", giftPictureUrl: SAMPLE_ROSE_GIFT, unitCoins: 1 },
+  finger_heart: { giftName: "Finger Heart", giftPictureUrl: SAMPLE_HEART_GIFT, unitCoins: 5 },
+  perfume: { giftName: "Perfume", giftPictureUrl: SAMPLE_ROSE_GIFT, unitCoins: 20 },
+  doughnut: { giftName: "Doughnut", giftPictureUrl: SAMPLE_DOUGHNUT_GIFT, unitCoins: 30 },
+  paper_crane: { giftName: "Paper Crane", giftPictureUrl: SAMPLE_GALAXY_GIFT, unitCoins: 99 },
+  hand_hearts: { giftName: "Hand Hearts", giftPictureUrl: SAMPLE_HEART_GIFT, unitCoins: 100 },
+  sunglasses: { giftName: "Sunglasses", giftPictureUrl: SAMPLE_GALAXY_GIFT, unitCoins: 199 },
+  corgi: { giftName: "Corgi", giftPictureUrl: SAMPLE_DOUGHNUT_GIFT, unitCoins: 299 },
+  money_gun: { giftName: "Money Gun", giftPictureUrl: SAMPLE_MONEY_GUN_GIFT, unitCoins: 500 },
+  galaxy: { giftName: "Galaxy", giftPictureUrl: SAMPLE_GALAXY_GIFT, unitCoins: 1000 }
+};
+
+function getTierNameForCoins(coins) {
+  if (coins >= 500) return "Los Patrones";
+  if (coins >= 100) return "Super Tuanis";
+  if (coins >= 20) return "Los Tuanis";
+  if (coins >= 1) return "Broderes";
+  return "Viewer";
+}
+
+function updateSimGiftPreview() {
+  const selectEl = $("sim-gift-select");
+  const qtyEl = $("sim-gift-qty");
+  const previewEl = $("sim-gift-preview");
+  if (!selectEl || !qtyEl || !previewEl) return;
+  const item = SIM_GIFT_CATALOG[selectEl.value] || SIM_GIFT_CATALOG.rose;
+  const qty = Math.max(1, Math.min(999, Math.round(Number(qtyEl.value) || 1)));
+  const total = qty * item.unitCoins;
+  previewEl.textContent = `${qty} × ${item.giftName} = ${total.toLocaleString()} coins → ${getTierNameForCoins(total)}`;
+}
+
+if ($("sim-gift-select")) {
+  $("sim-gift-select").addEventListener("change", updateSimGiftPreview);
+}
+if ($("sim-gift-qty")) {
+  $("sim-gift-qty").addEventListener("input", updateSimGiftPreview);
+}
+updateSimGiftPreview();
+
 const SIM_GIFT_PRESETS = {
   small: { giftName: "Rose", giftPictureUrl: SAMPLE_ROSE_GIFT, score: 10 },
-  medium: { giftName: "Hand Hearts", giftPictureUrl: SAMPLE_HEART_GIFT, score: 299 },
-  big: { giftName: "Galaxy", giftPictureUrl: SAMPLE_GALAXY_GIFT, score: 1000 },
-  super_big: { giftName: "Interstellar Crown", giftPictureUrl: SAMPLE_CROWN_GIFT, score: 10000 }
+  medium: { giftName: "Doughnut", giftPictureUrl: SAMPLE_DOUGHNUT_GIFT, score: 30 },
+  big: { giftName: "Hand Hearts", giftPictureUrl: SAMPLE_HEART_GIFT, score: 199 },
+  super_big: { giftName: "Money Gun", giftPictureUrl: SAMPLE_MONEY_GUN_GIFT, score: 500 }
 };
 
 function emitSimulatedPerson({ username, userId, avatarUrl, category }) {
@@ -804,7 +920,7 @@ function emitSimulatedPerson({ username, userId, avatarUrl, category }) {
 $("draw-now-btn").onclick = () => {
   const customUrl = $("avatar-url-input").value.trim();
   const avatarUrl = customUrl || uploadedDataUrl || SAMPLE_PROFILES[selectedSampleIdx].src;
-  const rawName = ($("username-input").value.trim() || "@Aria_Vibes").replace(/^@/, "");
+  const rawName = ($("username-input").value.trim() || "@Fran_tardencilla").replace(/^@/, "");
   emitSimulatedPerson({
     username: rawName,
     userId: rawName.toLowerCase(),
@@ -812,6 +928,62 @@ $("draw-now-btn").onclick = () => {
     category: selectedCategory
   });
 };
+
+if ($("sim-send-gift-btn")) {
+  $("sim-send-gift-btn").onclick = () => {
+    const user = getSelectedSimUser();
+    const key = $("sim-gift-select")?.value || "rose";
+    const item = SIM_GIFT_CATALOG[key] || SIM_GIFT_CATALOG.rose;
+    const qty = Math.max(1, Math.min(999, Math.round(Number($("sim-gift-qty")?.value) || 1)));
+    socket.emit("simulate:event", {
+      type: "gift",
+      data: {
+        ...user,
+        giftName: item.giftName,
+        giftPictureUrl: item.giftPictureUrl,
+        quantity: qty,
+        score: item.unitCoins
+      }
+    });
+  };
+}
+
+if ($("sim-stack-test-btn")) {
+  $("sim-stack-test-btn").onclick = () => {
+    const user = getSelectedSimUser();
+    // Queue a viewer first so the overlay is busy while the stacked gifts merge in queue
+    emitSimulatedPerson({
+      username: "Leo_Creates",
+      userId: "leo_creates",
+      avatarUrl: SAMPLE_PROFILES[1].src,
+      category: "viewer"
+    });
+    setTimeout(() => {
+      socket.emit("simulate:event", {
+        type: "gift",
+        data: {
+          ...user,
+          giftName: SIM_GIFT_CATALOG.rose.giftName,
+          giftPictureUrl: SIM_GIFT_CATALOG.rose.giftPictureUrl,
+          quantity: 8,
+          score: SIM_GIFT_CATALOG.rose.unitCoins
+        }
+      });
+    }, 120);
+    setTimeout(() => {
+      socket.emit("simulate:event", {
+        type: "gift",
+        data: {
+          ...user,
+          giftName: SIM_GIFT_CATALOG.doughnut.giftName,
+          giftPictureUrl: SIM_GIFT_CATALOG.doughnut.giftPictureUrl,
+          quantity: 7,
+          score: SIM_GIFT_CATALOG.doughnut.unitCoins
+        }
+      });
+    }, 320);
+  };
+}
 
 $("simulate-burst-btn").onclick = () => {
   emitSimulatedPerson({
@@ -859,7 +1031,7 @@ $("simulate-five-btn").onclick = () => {
 function getSelectedSimUser() {
   const customUrl = $("avatar-url-input").value.trim();
   const avatarUrl = customUrl || uploadedDataUrl || SAMPLE_PROFILES[selectedSampleIdx].src;
-  const rawName = ($("username-input").value.trim() || "@Aria_Vibes").replace(/^@/, "");
+  const rawName = ($("username-input").value.trim() || "@Fran_tardencilla").replace(/^@/, "");
   return {
     username: rawName,
     userId: rawName.toLowerCase(),

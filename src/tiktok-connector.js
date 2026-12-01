@@ -42,7 +42,12 @@ function extractAvatarUrl(source) {
     (typeof source.avatarUrl === "string" && source.avatarUrl) ||
     "";
 
-  if (rawUrl && (/^https?:\/\//i.test(rawUrl) || /^data:image\//i.test(rawUrl))) {
+  if (
+    rawUrl &&
+    (/^https?:\/\//i.test(rawUrl) ||
+      /^data:image\//i.test(rawUrl) ||
+      /^\/assets\/[a-z0-9._/-]+$/i.test(rawUrl))
+  ) {
     return rawUrl;
   }
   return null;
@@ -288,13 +293,18 @@ class TikTokConnectorManager {
           data.extendedGiftInfo ||
           {};
 
-        const giftType = Number(data.giftType ?? details.giftType);
-        if (giftType === 1 && !data.repeatEnd) {
+        const rawGiftType = data.giftType ?? details.giftType ?? details.type;
+        const giftType = Number(rawGiftType);
+        const isComboGift = giftType === 1 || details.combo === true;
+        if (isComboGift && !data.repeatEnd) {
           return;
         }
 
         const viewer = getTikTokUser(data);
-        const quantity = Number(data.repeatCount) || 1;
+        const quantity = Math.max(
+          1,
+          Number(data.repeatCount) || Number(data.comboCount) || 1
+        );
         const giftId = data.giftId ?? details.id ?? null;
         const giftName =
           details.giftName ||

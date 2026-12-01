@@ -163,6 +163,35 @@
           <p class="sub-note">Affects the hand only while writing the username. Saved independently.</p>
         </div>
 
+        <div class="calibration-box">
+          <div class="calibration-head">
+            <span>Shout-Out Caption Box (Drag &amp; Position)</span>
+            <div style="display:flex;gap:6px;">
+              <button id="caption-drag-toggle-btn" class="mini-btn" type="button">Drag Mode: Off</button>
+              <button id="reset-caption-box-btn" class="mini-btn" type="button">Reset</button>
+            </div>
+          </div>
+          <div class="sliders">
+            <label>
+              <span class="range-head"><span>Caption X</span><strong><span id="capx-v">35</span>%</strong></span>
+              <input id="capx" type="range" min="0" max="95" step="0.5" value="35.2">
+            </label>
+            <label>
+              <span class="range-head"><span>Caption Y</span><strong><span id="capy-v">82</span>%</strong></span>
+              <input id="capy" type="range" min="0" max="95" step="0.5" value="81.6">
+            </label>
+            <label>
+              <span class="range-head"><span>Caption width</span><strong><span id="capw-v">63</span>%</strong></span>
+              <input id="capw" type="range" min="28" max="96" step="1" value="63">
+            </label>
+            <label>
+              <span class="range-head"><span>Caption scale</span><strong><span id="caps-v">100</span>%</strong></span>
+              <input id="caps" type="range" min="60" max="160" step="2" value="100">
+            </label>
+          </div>
+          <p class="sub-note">Turn on <strong>Drag Mode</strong> to preview and drag the caption box directly on the 9:16 Overlay window.</p>
+        </div>
+
         <div class="asset-box">
           <div class="calibration-head"><span>Workspace background, custom hand &amp; pencil sound</span></div>
           <div class="asset-row">
@@ -235,31 +264,56 @@
         <div class="grid" style="margin-top: 12px;">
           <label>
             <span>Viewer @Username</span>
-            <input id="username-input" type="text" value="@Aria_Vibes" maxlength="32">
+            <input id="username-input" type="text" value="@Fran_tardencilla" maxlength="32">
           </label>
           <label>
             <span>Gift Category / Tier</span>
             <select id="tier-category-select">
               <option value="viewer">Viewer · 0 Coins (B&amp;W)</option>
-              <option value="small">Broderes · 1–99 Coins (Sepia + Soft Color)</option>
-              <option value="medium" selected>Los Tuanis · 100–999 Coins (Vibrant + Heart)</option>
-              <option value="big">Super Tuanis · 1,000–4,999 Coins (Gold Foil + 6s)</option>
-              <option value="super_big">Las Bestias · 5,000+ Coins (Crown + Shimmer)</option>
+              <option value="small">Broderes · 1–19 Coins (Sepia + Soft Color)</option>
+              <option value="medium" selected>Los Tuanis · 20–99 Coins (Vibrant + Heart)</option>
+              <option value="big">Super Tuanis · 100–499 Coins (Gold Foil + 6s)</option>
+              <option value="super_big">Los Patrones · 500+ Coins (Crown + Shimmer)</option>
             </select>
           </label>
         </div>
 
         <div class="sim-actions">
           <button id="draw-now-btn" class="primary full" type="button">Draw Portrait &amp; Swap Paper</button>
+
+          <div class="gift-tester-box" style="width:100%;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#fcd34d;">Gift &amp; Stacking Tester</span>
+              <span id="sim-gift-preview" class="muted" style="font-size:0.75rem;">8 × Rose = 8 coins → Broderes</span>
+            </div>
+            <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+              <select id="sim-gift-select" style="flex:1.6;">
+                <option value="rose">🌹 Rose (1 coin)</option>
+                <option value="finger_heart">🫰 Finger Heart (5 coins)</option>
+                <option value="perfume">💐 Perfume (20 coins)</option>
+                <option value="doughnut">🍩 Doughnut (30 coins)</option>
+                <option value="paper_crane">🦢 Paper Crane (99 coins)</option>
+                <option value="hand_hearts">🫶 Hand Hearts (100 coins)</option>
+                <option value="sunglasses">🕶️ Sunglasses (199 coins)</option>
+                <option value="corgi">🐶 Corgi (299 coins)</option>
+                <option value="money_gun">💵 Money Gun (500 coins)</option>
+                <option value="galaxy">🌌 Galaxy (1,000 coins)</option>
+              </select>
+              <input id="sim-gift-qty" type="number" min="1" max="999" value="8" style="width:74px;text-align:center;" title="Quantity sent">
+              <button id="sim-send-gift-btn" class="primary" type="button" style="flex:1;">Send Gift</button>
+            </div>
+            <button id="sim-stack-test-btn" class="secondary-btn full" type="button">Test Stacked Gifts (Rose ×8 + Doughnut ×7 → Super Tuanis)</button>
+          </div>
+
           <button id="simulate-burst-btn" class="secondary-btn full" type="button">Simulate Live Queue (Viewer + Broderes + Super Tuanis)</button>
           <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
             <select id="simulate-five-type" style="flex:1;">
-              <option value="all_tiers">All 5 Tiers (Viewer → Las Bestias)</option>
+              <option value="all_tiers">All 5 Tiers (Viewer → Los Patrones)</option>
               <option value="viewer">5 Viewers · B&amp;W (0)</option>
-              <option value="small">5 Broderes (1–99)</option>
-              <option value="medium">5 Los Tuanis (100–999)</option>
-              <option value="big">5 Super Tuanis (1,000–4,999)</option>
-              <option value="super_big">5 Las Bestias (5,000+)</option>
+              <option value="small">5 Broderes (1–19)</option>
+              <option value="medium">5 Los Tuanis (20–99)</option>
+              <option value="big">5 Super Tuanis (100–499)</option>
+              <option value="super_big">5 Los Patrones (500+)</option>
             </select>
             <button id="simulate-five-btn" class="secondary-btn" type="button" style="flex:1;">Add 5 People</button>
           </div>

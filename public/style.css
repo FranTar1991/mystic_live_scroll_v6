@@ -39,7 +39,7 @@ html, body {
   display: none;
 }
 
-/* Golden desk shimmer overlay for Super Big (5,000+ coins) gifts */
+/* Golden desk shimmer overlay for Super Big (500+ coins) gifts */
 #desk-shimmer {
   position: absolute;
   inset: 0;
@@ -344,8 +344,150 @@ html, body {
   box-shadow:
     inset 0 0 0 3px #fff8e1,
     inset 0 0 0 5.5px #eab308,
-    inset 0 0 16px rgba(245, 158, 11, 0.38),
-    0 0 16px rgba(253, 224, 71, 0.6);
+    inset 0 0 18px rgba(245, 158, 11, 0.45),
+    0 0 18px rgba(253, 224, 71, 0.65);
+  animation: royalFramePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes royalFramePulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 0 3px #fff8e1,
+      inset 0 0 0 5.5px #eab308,
+      inset 0 0 16px rgba(245, 158, 11, 0.4),
+      0 0 16px rgba(253, 224, 71, 0.55);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 3px #fffbeb,
+      inset 0 0 0 6px #facc15,
+      inset 0 0 26px rgba(251, 191, 36, 0.62),
+      0 0 30px rgba(253, 224, 71, 0.9);
+  }
+}
+
+/* Metallic foil gleam sweep across paper for premium tiers */
+#paper-foil-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 8;
+  opacity: 0;
+}
+
+#paper-foil-sweep::after {
+  content: "";
+  position: absolute;
+  top: -35%;
+  left: -90%;
+  width: 65%;
+  height: 170%;
+  transform: rotate(22deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 250, 220, 0.14) 30%,
+    rgba(254, 240, 138, 0.52) 50%,
+    rgba(255, 255, 255, 0.48) 54%,
+    rgba(251, 191, 36, 0.18) 70%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+}
+
+#paper-foil-sweep.sweep-medium {
+  opacity: 0.72;
+}
+
+#paper-foil-sweep.sweep-medium::after {
+  animation: foilSweepOnce 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+
+#paper-foil-sweep.sweep-big {
+  opacity: 0.9;
+}
+
+#paper-foil-sweep.sweep-big::after {
+  animation: foilSweepRepeat 2.6s ease-in-out infinite;
+}
+
+#paper-foil-sweep.sweep-super_big {
+  opacity: 1;
+}
+
+#paper-foil-sweep.sweep-super_big::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(254, 240, 138, 0.22) 25%,
+    rgba(255, 255, 255, 0.72) 48%,
+    rgba(250, 204, 21, 0.65) 56%,
+    rgba(245, 158, 11, 0.25) 75%,
+    transparent 100%
+  );
+  animation: foilSweepRepeat 2.1s ease-in-out infinite;
+}
+
+@keyframes foilSweepOnce {
+  0% { left: -95%; }
+  100% { left: 155%; }
+}
+
+@keyframes foilSweepRepeat {
+  0% { left: -95%; opacity: 0; }
+  12% { opacity: 1; }
+  58% { left: 155%; opacity: 1; }
+  100% { left: 155%; opacity: 0; }
+}
+
+/* Floating golden stardust sparkles for Super Tuanis & Los Patrones */
+#paper-sparkles {
+  position: absolute;
+  inset: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.paper-sparkle {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 0%, #fde047 55%, rgba(245, 158, 11, 0) 100%);
+  box-shadow: 0 0 6px rgba(253, 224, 71, 0.85);
+  opacity: 0;
+  animation: sparkleFloat var(--dur, 2.8s) ease-in-out var(--delay, 0s) infinite;
+}
+
+.paper-sparkle.star {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f59e0b;
+  text-shadow: 0 0 6px rgba(254, 240, 138, 0.95), 0 0 12px rgba(245, 158, 11, 0.7);
+  font-size: var(--size, 11px);
+  line-height: 1;
+}
+
+@keyframes sparkleFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.45) rotate(0deg);
+  }
+  30% {
+    opacity: 0.95;
+    transform: translateY(-4px) scale(1.08) rotate(25deg);
+  }
+  70% {
+    opacity: 0.78;
+    transform: translateY(-16px) scale(0.9) rotate(55deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-26px) scale(0.35) rotate(85deg);
+  }
 }
 
 #paper-tier-badge {
@@ -446,19 +588,19 @@ html, body {
   mix-blend-mode: multiply;
 }
 
-/* Drawn Gift + "Gracias ;D" Note next to the portrait (Gift / Color tier only) */
+/* Drawn Gift + Stacked Gift Tally + "Gracias ;D" Note next to the portrait (Gift / Color tier only) */
 #gift-sketch-note {
   position: absolute;
-  right: 2%;
-  bottom: 2%;
-  width: 34%;
+  right: 1.5%;
+  bottom: 1.5%;
+  width: 38%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   z-index: 6;
   pointer-events: none;
-  transform: rotate(-4deg);
+  transform: rotate(-3.5deg);
 }
 
 #gift-sketch-note.hidden {
@@ -466,10 +608,59 @@ html, body {
 }
 
 #gift-sketch-canvas {
-  width: 78%;
+  width: 72%;
   aspect-ratio: 1 / 1;
   display: block;
   mix-blend-mode: multiply;
+}
+
+#gift-tally-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px 4px;
+  max-width: 100%;
+  margin: -2px 0 2px;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+#gift-tally-list.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+#gift-tally-list.hidden {
+  display: none;
+}
+
+.gift-tally-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6px 1.5px 3px;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.86);
+  border: 1px solid rgba(146, 64, 14, 0.28);
+  box-shadow: 0 1px 2px rgba(40, 20, 8, 0.1);
+}
+
+.gift-tally-icon {
+  width: clamp(14px, 1.85vh, 20px);
+  height: clamp(14px, 1.85vh, 20px);
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.gift-tally-text {
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: clamp(0.58rem, 1.15vh, 0.78rem);
+  font-weight: 700;
+  color: #5c240c;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
 }
 
 #gift-gracias-mask {
@@ -831,4 +1022,392 @@ li.top3 .lb-pts {
   width: 640px;
   height: 640px;
   pointer-events: none;
+}
+
+/* Layer 6: Premium Animated Caption Shout-Out Banner (aligned directly below the signature on #paper-sheet) */
+#shoutout-caption {
+  position: absolute;
+  left: 35.2%;
+  top: 81.6%;
+  width: 63%;
+  z-index: 60;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  transform: scale(var(--cap-scale, 1));
+  transform-origin: top center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#shoutout-caption.hidden {
+  display: none;
+}
+
+#shoutout-caption.drag-mode {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+#shoutout-caption.drag-mode .shoutout-card {
+  outline: 2px dashed rgba(253, 224, 71, 0.92);
+  outline-offset: 4px;
+}
+
+#shoutout-caption.drag-mode::after {
+  content: "✥ Drag to position";
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(253, 224, 71, 0.8);
+  color: #fef08a;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+#shoutout-caption.drag-mode.dragging {
+  cursor: grabbing;
+}
+
+.shoutout-shockwave {
+  position: absolute;
+  inset: -8px;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.shoutout-card {
+  position: relative;
+  width: 100%;
+  padding: 8px 12px 10px;
+  border-radius: 15px;
+  text-align: center;
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transform-origin: center top;
+}
+
+.shoutout-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.shoutout-sheen::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  left: -80%;
+  width: 55%;
+  height: 180%;
+  transform: rotate(22deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.25) 45%,
+    rgba(254, 240, 138, 0.55) 55%,
+    transparent 100%
+  );
+  opacity: 0;
+}
+
+.shoutout-crown {
+  font-size: clamp(20px, 3vh, 28px);
+  line-height: 1;
+  margin-bottom: 2px;
+  filter: drop-shadow(0 2px 8px rgba(250, 204, 21, 0.85));
+}
+
+.shoutout-crown.hidden {
+  display: none;
+}
+
+.shoutout-kicker {
+  font-family: "Trebuchet MS", "Arial Black", "Impact", sans-serif;
+  font-size: clamp(0.72rem, 1.38vh, 0.94rem);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-bottom: 3px;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.92),
+    0 0 10px rgba(251, 191, 36, 0.75);
+}
+
+.shoutout-line {
+  font-family: "Trebuchet MS", "Arial Black", system-ui, sans-serif;
+  font-size: clamp(0.92rem, 1.82vh, 1.22rem);
+  font-weight: 900;
+  line-height: 1.22;
+  color: #ffffff;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.95),
+    0 4px 14px rgba(0, 0, 0, 0.85);
+}
+
+.shoutout-word {
+  display: inline-block;
+  margin: 0 3px;
+  opacity: 0;
+  transform: translateY(10px) scale(0.86);
+  animation: captionWordPop 0.36s cubic-bezier(0.22, 1.4, 0.36, 1) var(--wdelay, 0s) forwards;
+}
+
+.shoutout-user {
+  color: #fef08a;
+  font-weight: 900;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.95),
+    0 0 12px rgba(250, 204, 21, 0.75);
+}
+
+.shoutout-cat {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 8px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: baseline;
+}
+
+/* Exit transition */
+#shoutout-caption.exiting .shoutout-card {
+  animation: captionFadeOut 0.4s ease forwards !important;
+}
+
+/* --- TIER: LOS TUANIS (medium) --- */
+#shoutout-caption.tier-medium .shoutout-card {
+  background: linear-gradient(135deg, rgba(64, 24, 6, 0.95), rgba(138, 52, 8, 0.94), rgba(68, 26, 6, 0.95));
+  border: 2px solid #f59e0b;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    0 0 24px rgba(245, 158, 11, 0.6),
+    inset 0 1px 0 rgba(254, 243, 199, 0.4);
+  animation:
+    captionPopIn 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) forwards,
+    captionMediumPulse 2.2s ease-in-out 0.45s infinite;
+}
+
+#shoutout-caption.tier-medium .shoutout-kicker {
+  color: #fde047;
+}
+
+#shoutout-caption.tier-medium .shoutout-cat {
+  background: rgba(15, 7, 2, 0.85);
+  border: 1.5px solid #fbbf24;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+}
+
+#shoutout-caption.tier-medium .shoutout-sheen::after {
+  animation: captionSheenLoop 2.8s ease-in-out infinite;
+}
+
+/* --- TIER: SUPER TUANIS (big) --- */
+#shoutout-caption.tier-big .shoutout-card {
+  background: linear-gradient(135deg, rgba(46, 20, 4, 0.96), rgba(146, 64, 6, 0.95) 50%, rgba(52, 22, 4, 0.96));
+  border: 2.5px solid #fbbf24;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.72),
+    0 0 36px rgba(251, 191, 36, 0.78),
+    inset 0 0 0 2px rgba(254, 240, 138, 0.45);
+  animation:
+    captionBigBounce 0.55s cubic-bezier(0.2, 1.48, 0.32, 1) forwards,
+    captionBigFloat 2.0s ease-in-out 0.55s infinite;
+}
+
+#shoutout-caption.tier-big .shoutout-kicker {
+  color: #fffbeb;
+  letter-spacing: 0.2em;
+  text-shadow: 0 0 14px rgba(253, 224, 71, 0.95), 0 2px 0 rgba(0, 0, 0, 0.95);
+}
+
+#shoutout-caption.tier-big .shoutout-cat {
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%);
+  border: 1.5px solid #fffbeb;
+  color: #1c0a00;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 2px 12px rgba(251, 191, 36, 0.75);
+}
+
+#shoutout-caption.tier-big .shoutout-sheen::after {
+  animation: captionSheenLoop 1.9s ease-in-out infinite;
+}
+
+/* --- TIER: LOS PATRONES (super_big) --- */
+#shoutout-caption.tier-super_big .shoutout-card {
+  padding: 12px 16px 14px;
+  background: linear-gradient(135deg, rgba(36, 14, 2, 0.97), rgba(154, 74, 4, 0.96) 50%, rgba(42, 16, 2, 0.97));
+  border: 3px solid #fef08a;
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.82),
+    0 0 48px rgba(250, 204, 21, 0.92),
+    0 0 18px rgba(245, 158, 11, 0.85),
+    inset 0 0 0 3px rgba(255, 251, 235, 0.52),
+    inset 0 0 28px rgba(250, 204, 21, 0.36);
+  animation:
+    captionRoyalSlam 0.62s cubic-bezier(0.18, 1.52, 0.32, 1) forwards,
+    captionRoyalGlow 1.5s ease-in-out 0.62s infinite;
+}
+
+#shoutout-caption.tier-super_big .shoutout-shockwave {
+  border: 3px solid rgba(254, 240, 138, 0.95);
+  box-shadow: 0 0 32px rgba(250, 204, 21, 0.95);
+  animation: captionShockwave 1.8s ease-out infinite;
+}
+
+#shoutout-caption.tier-super_big .shoutout-crown {
+  animation: crownBounce 1.05s ease-in-out infinite;
+}
+
+#shoutout-caption.tier-super_big .shoutout-kicker {
+  color: #fffbeb;
+  letter-spacing: 0.22em;
+  text-shadow: 0 0 16px rgba(254, 240, 138, 1), 0 2px 3px rgba(0, 0, 0, 0.95);
+}
+
+#shoutout-caption.tier-super_big .shoutout-line {
+  font-size: clamp(0.98rem, 1.98vh, 1.32rem);
+}
+
+#shoutout-caption.tier-super_big .shoutout-user {
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(253, 224, 71, 0.98), 0 2px 0 rgba(0, 0, 0, 0.95);
+}
+
+#shoutout-caption.tier-super_big .shoutout-cat {
+  background: linear-gradient(135deg, #ffffff 0%, #fef08a 48%, #f59e0b 100%);
+  border: 2px solid #ffffff;
+  color: #140600;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+  box-shadow: 0 2px 16px rgba(253, 224, 71, 0.95);
+}
+
+#shoutout-caption.tier-super_big .shoutout-sheen::after {
+  animation: captionSheenLoop 1.4s ease-in-out infinite;
+}
+
+@keyframes captionMediumPulse {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow:
+      0 12px 28px rgba(0, 0, 0, 0.65),
+      0 0 22px rgba(245, 158, 11, 0.52),
+      inset 0 1px 0 rgba(254, 243, 199, 0.36);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.02);
+    box-shadow:
+      0 14px 30px rgba(0, 0, 0, 0.7),
+      0 0 34px rgba(251, 191, 36, 0.85),
+      inset 0 1px 0 rgba(254, 243, 199, 0.58);
+  }
+}
+
+@keyframes captionBigFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow:
+      0 16px 36px rgba(0, 0, 0, 0.72),
+      0 0 32px rgba(251, 191, 36, 0.7),
+      inset 0 0 0 2px rgba(254, 240, 138, 0.42);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.03);
+    box-shadow:
+      0 18px 40px rgba(0, 0, 0, 0.76),
+      0 0 50px rgba(253, 224, 71, 0.98),
+      inset 0 0 0 2.5px rgba(255, 251, 235, 0.68);
+  }
+}
+
+@keyframes captionPopIn {
+  0% { opacity: 0; transform: translateY(22px) scale(0.84); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes captionBigBounce {
+  0% { opacity: 0; transform: translateY(28px) scale(0.72) rotate(-2deg); }
+  65% { opacity: 1; transform: translateY(-4px) scale(1.05) rotate(0.6deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+@keyframes captionRoyalSlam {
+  0% { opacity: 0; transform: translateY(36px) scale(0.62) rotate(-3deg); }
+  55% { opacity: 1; transform: translateY(-6px) scale(1.09) rotate(1deg); }
+  80% { transform: translateY(2px) scale(0.98) rotate(-0.4deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+@keyframes captionRoyalGlow {
+  0%, 100% {
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.75),
+      0 0 34px rgba(250, 204, 21, 0.68),
+      0 0 14px rgba(245, 158, 11, 0.58),
+      inset 0 0 0 3px rgba(254, 240, 138, 0.35),
+      inset 0 0 20px rgba(250, 204, 21, 0.22);
+  }
+  50% {
+    box-shadow:
+      0 18px 46px rgba(0, 0, 0, 0.8),
+      0 0 56px rgba(253, 224, 71, 0.98),
+      0 0 22px rgba(245, 158, 11, 0.85),
+      inset 0 0 0 3.5px rgba(255, 251, 235, 0.62),
+      inset 0 0 32px rgba(253, 224, 71, 0.42);
+  }
+}
+
+@keyframes captionShockwave {
+  0% { opacity: 0.95; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes crownBounce {
+  0%, 100% { transform: translateY(0) scale(1) rotate(-4deg); }
+  50% { transform: translateY(-4px) scale(1.14) rotate(4deg); }
+}
+
+@keyframes captionWordPop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.84); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes goldTextFlow {
+  0% { background-position: 0% center; }
+  100% { background-position: 220% center; }
+}
+
+@keyframes captionSheenPass {
+  0% { left: -80%; opacity: 0; }
+  20% { opacity: 1; }
+  100% { left: 145%; opacity: 0; }
+}
+
+@keyframes captionSheenLoop {
+  0% { left: -80%; opacity: 0; }
+  15% { opacity: 1; }
+  55% { left: 145%; opacity: 1; }
+  100% { left: 145%; opacity: 0; }
+}
+
+@keyframes captionFadeOut {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(12px) scale(0.94); }
 }

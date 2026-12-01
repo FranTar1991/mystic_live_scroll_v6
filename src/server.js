@@ -17,7 +17,7 @@ const GIFT_CATEGORY_META = {
   small: { category: "small", label: "Broderes", priority: 1 },
   medium: { category: "medium", label: "Los Tuanis", priority: 2 },
   big: { category: "big", label: "Super Tuanis", priority: 3 },
-  super_big: { category: "super_big", label: "Las Bestias", priority: 4 }
+  super_big: { category: "super_big", label: "Los Patrones", priority: 4 }
 };
 
 function classifyGiftCategory(coins, explicitCategory) {
@@ -26,9 +26,9 @@ function classifyGiftCategory(coins, explicitCategory) {
     return GIFT_CATEGORY_META[normalized];
   }
   const value = Math.max(0, Math.round(Number(coins) || 0));
-  if (value >= 5000) return GIFT_CATEGORY_META.super_big;
-  if (value >= 1000) return GIFT_CATEGORY_META.big;
-  if (value >= 100) return GIFT_CATEGORY_META.medium;
+  if (value >= 500) return GIFT_CATEGORY_META.super_big;
+  if (value >= 100) return GIFT_CATEGORY_META.big;
+  if (value >= 20) return GIFT_CATEGORY_META.medium;
   if (value >= 1) return GIFT_CATEGORY_META.small;
   return GIFT_CATEGORY_META.viewer;
 }
@@ -58,6 +58,8 @@ const DEFAULT_OVERLAY_CONFIG = {
   soundVolume: 0.65,
   handAdj: { dx: 61, dy: 20, scale: 1.09, rot: 7 },
   writingNameHandPosition: { dx: 10, dy: 11, scale: 1.09, rot: 7 },
+  captionBox: { x: 35.2, y: 81.6, width: 63, scale: 1.0 },
+  captionEditMode: false,
   customBackgroundUrl: null,
   customBackgroundName: null,
   customHandUrl: null,
@@ -82,6 +84,16 @@ function sanitizeHandProfile(input, fallback) {
     dy: clampNumber(src.dy, -250, 250, fallback.dy),
     scale: clampNumber(src.scale, 0.4, 1.6, fallback.scale),
     rot: clampNumber(src.rot, -60, 60, fallback.rot)
+  };
+}
+
+function sanitizeCaptionBox(input, fallback) {
+  const src = input && typeof input === "object" ? input : {};
+  return {
+    x: Number(clampNumber(src.x, 0, 95, fallback.x).toFixed(1)),
+    y: Number(clampNumber(src.y, 0, 95, fallback.y).toFixed(1)),
+    width: Number(clampNumber(src.width, 28, 96, fallback.width).toFixed(1)),
+    scale: Number(clampNumber(src.scale, 0.6, 1.6, fallback.scale).toFixed(2))
   };
 }
 
@@ -134,7 +146,8 @@ function createMysticServer(options = {}) {
   let overlayConfig = {
     ...DEFAULT_OVERLAY_CONFIG,
     handAdj: { ...DEFAULT_OVERLAY_CONFIG.handAdj },
-    writingNameHandPosition: { ...DEFAULT_OVERLAY_CONFIG.writingNameHandPosition }
+    writingNameHandPosition: { ...DEFAULT_OVERLAY_CONFIG.writingNameHandPosition },
+    captionBox: { ...DEFAULT_OVERLAY_CONFIG.captionBox }
   };
 
   let overlayStatus = {
@@ -552,7 +565,8 @@ function createMysticServer(options = {}) {
     const next = {
       ...overlayConfig,
       handAdj: { ...overlayConfig.handAdj },
-      writingNameHandPosition: { ...overlayConfig.writingNameHandPosition }
+      writingNameHandPosition: { ...overlayConfig.writingNameHandPosition },
+      captionBox: { ...overlayConfig.captionBox }
     };
 
     if (patch.speedMultiplier !== undefined) {
@@ -581,6 +595,14 @@ function createMysticServer(options = {}) {
         patch.writingNameHandPosition,
         next.writingNameHandPosition
       );
+    }
+
+    if (patch.captionBox !== undefined) {
+      next.captionBox = sanitizeCaptionBox(patch.captionBox, next.captionBox);
+    }
+
+    if (patch.captionEditMode !== undefined) {
+      next.captionEditMode = Boolean(patch.captionEditMode);
     }
 
     if (patch.customBackgroundUrl !== undefined) {
