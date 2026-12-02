@@ -87,10 +87,89 @@
       }
     }
 
+    let activeCameraZoomAnim = null;
+
+    function animateCanvasCameraZoom(applyLayoutChange) {
+      if (
+        !paperSheet ||
+        typeof paperSheet.animate !== "function" ||
+        paperSheet.classList.contains("slide-out") ||
+        paperSheet.classList.contains("slide-in-prep")
+      ) {
+        applyLayoutChange();
+        return;
+      }
+
+      if (activeCameraZoomAnim) {
+        try {
+          activeCameraZoomAnim.cancel();
+        } catch {}
+        activeCameraZoomAnim = null;
+      }
+
+      const wasFull =
+        stageContainer?.classList.contains("battle-mode") ||
+        stageContainer?.classList.contains("vip-spotlight");
+      const first = paperSheet.getBoundingClientRect();
+
+      applyLayoutChange();
+
+      const isFull =
+        stageContainer?.classList.contains("battle-mode") ||
+        stageContainer?.classList.contains("vip-spotlight");
+      const last = paperSheet.getBoundingClientRect();
+
+      if (!first.width || !last.width || !first.height || !last.height) return;
+
+      const dx = first.left + first.width / 2 - (last.left + last.width / 2);
+      const dy = first.top + first.height / 2 - (last.top + last.height / 2);
+      const sx = first.width / last.width;
+      const sy = first.height / last.height;
+      if (
+        Math.abs(dx) < 1 &&
+        Math.abs(dy) < 1 &&
+        Math.abs(sx - 1) < 0.01 &&
+        Math.abs(sy - 1) < 0.01
+      ) {
+        return false;
+      }
+
+      const startRot = wasFull ? 0 : 1.8;
+      const endRot = isFull ? 0 : 1.8;
+
+      activeCameraZoomAnim = paperSheet.animate(
+        [
+          {
+            transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)}) rotate(${startRot}deg)`
+          },
+          {
+            transform: `translate3d(0, 0, 0) scale(1, 1) rotate(${endRot}deg)`
+          }
+        ],
+        {
+          duration: 480,
+          easing: "cubic-bezier(0.25, 0.9, 0.3, 1)"
+        }
+      );
+
+      activeCameraZoomAnim.onfinish = () => {
+        activeCameraZoomAnim = null;
+      };
+      activeCameraZoomAnim.oncancel = () => {
+        activeCameraZoomAnim = null;
+      };
+      return true;
+    }
+
     function setBattleMode(enabled) {
       const next = Boolean(enabled);
       if (stageContainer) {
-        stageContainer.classList.toggle("battle-mode", next);
+        const wasActive = stageContainer.classList.contains("battle-mode");
+        if (next !== wasActive) {
+          animateCanvasCameraZoom(() => {
+            stageContainer.classList.toggle("battle-mode", next);
+          });
+        }
       }
       if (battleModeToggle) {
         battleModeToggle.setAttribute("aria-checked", next ? "true" : "false");
@@ -1106,6 +1185,25 @@
         void paperFoilSweep.offsetWidth;
         paperFoilSweep.classList.add("sweep-medium");
         playTierChime("medium");
+        if (paperSparkles) {
+          // 3 gentle warm-amber glints (distinct from Supporters, well below Super VIPs' 7 stars)
+          const spots = [
+            { left: 16, top: 22, size: 5, dur: 2.9, delay: 0.1 },
+            { left: 82, top: 30, size: 4, dur: 3.2, delay: 0.7 },
+            { left: 74, top: 68, size: 5, dur: 3.0, delay: 1.3 }
+          ];
+          spots.forEach((s) => {
+            const dot = document.createElement("span");
+            dot.className = "paper-sparkle";
+            dot.style.left = `${s.left}%`;
+            dot.style.top = `${s.top}%`;
+            dot.style.width = `${s.size}px`;
+            dot.style.height = `${s.size}px`;
+            dot.style.setProperty("--dur", `${s.dur}s`);
+            dot.style.setProperty("--delay", `${s.delay}s`);
+            paperSparkles.appendChild(dot);
+          });
+        }
       } else if (category === "big") {
         void paperFoilSweep.offsetWidth;
         paperFoilSweep.classList.add("sweep-big");
@@ -2820,6 +2918,20 @@
         : t("status.pausedEmpty");
     }
 
+    function setVipSpotlight(enabled) {
+      if (!stageContainer) return false;
+      const next = Boolean(enabled);
+      const wasActive = stageContainer.classList.contains("vip-spotlight");
+      if (next === wasActive) return false;
+      const animated = animateCanvasCameraZoom(() => {
+        stageContainer.classList.toggle("vip-spotlight", next);
+      });
+      if (!next && !stageContainer.classList.contains("battle-mode")) {
+        requestAnimationFrame(syncLeaderboardScroll);
+      }
+      return Boolean(animated);
+    }
+
     async function processQueue() {
       if (state.isBusy || state.animationPaused || state.queue.length === 0) return;
       state.isBusy = true;
@@ -2830,6 +2942,10 @@
 
           const job = state.queue.shift();
           const tierMeta = job.tierMeta || resolveGiftTier(job);
+          const isVipOrHigher =
+            tierMeta.category === "medium" ||
+            tierMeta.category === "big" ||
+            tierMeta.category === "super_big";
           reportStatus(t("status.drawing", { name: job.name, tier: tierMeta.label }), true);
 
           try {
@@ -2838,15 +2954,16 @@
               await waitWhilePaused();
             }
 
+            const zoomedIn = setVipSpotlight(isVipOrHigher);
+            if (zoomedIn && isVipOrHigher) {
+              await waitPausable(440);
+            }
+
             if (tierMeta.category === "super_big") {
               triggerSuperBigCelebration();
             }
 
-            if (
-              tierMeta.category === "medium" ||
-              tierMeta.category === "big" ||
-              tierMeta.category === "super_big"
-            ) {
+            if (isVipOrHigher) {
               triggerCategoryShoutout(job.name, tierMeta);
             }
 
@@ -2896,6 +3013,7 @@
         }
       } finally {
         state.isBusy = false;
+        setVipSpotlight(false);
         syncAudioSpeedAndVolume();
         if (state.animationPaused) {
           reportStatus(getPausedStatusText(), false);
