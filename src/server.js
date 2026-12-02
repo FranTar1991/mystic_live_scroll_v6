@@ -53,6 +53,7 @@ function calculateGiftPoints(totalDiamonds) {
 }
 
 const DEFAULT_OVERLAY_CONFIG = {
+  language: "en",
   speedMultiplier: 0.65,
   soundEnabled: true,
   soundVolume: 0.65,
@@ -168,6 +169,10 @@ function createMysticServer(options = {}) {
       .slice(0, LEADERBOARD_MAX_ENTRIES);
   }
 
+  let leaderboardResetTimer = null;
+  let leaderboardPaused = false;
+  let leaderboardPausedRemainingMs = null;
+
   function getLeaderboardPayload(extra = {}) {
     return {
       entries: getLeaderboardEntries(),
@@ -175,6 +180,8 @@ function createMysticServer(options = {}) {
       resetIntervalMs: LEADERBOARD_RESET_MS,
       resetAt: state.leaderboardResetAt,
       serverNow: Date.now(),
+      paused: leaderboardPaused,
+      pausedRemainingMs: leaderboardPaused ? leaderboardPausedRemainingMs : null,
       ...extra
     };
   }
@@ -248,14 +255,43 @@ function createMysticServer(options = {}) {
     return payload;
   }
 
-  let leaderboardResetTimer = null;
-
-  function scheduleLeaderboardReset() {
-    if (leaderboardResetTimer) clearTimeout(leaderboardResetTimer);
-    state.leaderboardResetAt = Date.now() + LEADERBOARD_RESET_MS;
+  function scheduleLeaderboardReset(durationMs = LEADERBOARD_RESET_MS) {
+    if (leaderboardResetTimer) {
+      clearTimeout(leaderboardResetTimer);
+      leaderboardResetTimer = null;
+    }
+    const safeMs = Math.max(1000, Math.round(Number(durationMs) || LEADERBOARD_RESET_MS));
+    state.leaderboardResetAt = Date.now() + safeMs;
+    if (leaderboardPaused) {
+      leaderboardPausedRemainingMs = safeMs;
+      return;
+    }
     leaderboardResetTimer = setTimeout(() => {
       resetLeaderboard({ automatic: true });
-    }, LEADERBOARD_RESET_MS);
+    }, safeMs);
+  }
+
+  function setLeaderboardPaused(paused) {
+    const next = Boolean(paused);
+    if (next === leaderboardPaused) return;
+    leaderboardPaused = next;
+    if (leaderboardPaused) {
+      leaderboardPausedRemainingMs = Math.max(0, state.leaderboardResetAt - Date.now());
+      if (leaderboardResetTimer) {
+        clearTimeout(leaderboardResetTimer);
+        leaderboardResetTimer = null;
+      }
+    } else {
+      const resumeMs = Math.max(
+        1000,
+        typeof leaderboardPausedRemainingMs === "number"
+          ? leaderboardPausedRemainingMs
+          : LEADERBOARD_RESET_MS
+      );
+      leaderboardPausedRemainingMs = null;
+      scheduleLeaderboardReset(resumeMs);
+    }
+    io.emit("leaderboard:update", getLeaderboardPayload());
   }
 
   function resetLeaderboard({ automatic = false, silent = false, awardTop3 = true } = {}) {
@@ -581,6 +617,16 @@ function createMysticServer(options = {}) {
       captionBox: { ...overlayConfig.captionBox }
     };
 
+    if (patch.language !== undefined) {
+      const normalizedLang = String(patch.language || "")
+        .trim()
+        .toLowerCase()
+        .slice(0, 2);
+      if (normalizedLang === "en" || normalizedLang === "es") {
+        next.language = normalizedLang;
+      }
+    }
+
     if (patch.speedMultiplier !== undefined) {
       next.speedMultiplier = clampNumber(
         patch.speedMultiplier,
@@ -817,6 +863,9 @@ function createMysticServer(options = {}) {
   // SOCKET.IO
   // ----------------------------------------
 
+  let preferredTikTokUsername = null;
+  let preferredSignApiKey = undefined;
+
   io.on("connection", (socket) => {
     socket.emit("state:update", publicState());
     socket.emit("tiktok:status", tiktok.getStatus());
@@ -869,12 +918,35 @@ function createMysticServer(options = {}) {
         animationRunning: Boolean(report.animationRunning),
         animationPaused: Boolean(report.animationPaused)
       };
+      setLeaderboardPaused(overlayStatus.animationPaused);
       io.emit("overlay:status", overlayStatus);
+    });
+
+    socket.on("tiktok:prefs", (prefs = {}) => {
+      if (prefs && typeof prefs === "object") {
+        if (typeof prefs.username === "string") {
+          const clean = prefs.username.trim().replace(/^@/, "");
+          if (clean) preferredTikTokUsername = clean;
+        }
+        if (typeof prefs.signApiKey === "string") {
+          preferredSignApiKey = prefs.signApiKey.trim() || undefined;
+        }
+      }
     });
 
     socket.on("tiktok:connect", async (payload, callback) => {
       try {
-        const status = await tiktok.connect(payload?.username, payload?.signApiKey);
+        const targetUsername =
+          (payload?.username && String(payload.username).trim().replace(/^@/, "")) ||
+          preferredTikTokUsername ||
+          tiktok.getStatus().username;
+        const targetKey =
+          payload?.signApiKey !== undefined ? payload.signApiKey : preferredSignApiKey;
+        if (targetUsername) preferredTikTokUsername = targetUsername;
+        if (payload?.signApiKey !== undefined) {
+          preferredSignApiKey = String(payload.signApiKey || "").trim() || undefined;
+        }
+        const status = await tiktok.connect(targetUsername, targetKey);
         if (typeof callback === "function") callback({ ok: true, status });
       } catch (error) {
         if (typeof callback === "function") {

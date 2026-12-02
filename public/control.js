@@ -1,22 +1,35 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
+const i18n = window.MysticI18n;
+const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
 
 const DEFAULT_USERNAME = "fran.tardencilla";
 const USERNAME_STORAGE_KEY = "mystic.tiktokUsername";
 const EULER_KEY_STORAGE_KEY = "mystic.eulerApiKey";
 const CALIBRATION_STORAGE_KEY = "mystic.overlayCalibration";
+const LANGUAGE_STORAGE_KEY = "mystic.language";
+const ACTIVE_TAB_STORAGE_KEY = "mystic.activeTab";
 const AVATAR_COLORS = ["#7c3aed", "#ec4899", "#06b6d4", "#f59e0b", "#10b981", "#ef4444"];
 
 const DEFAULT_DRAW_HAND = { dx: 61, dy: 20, scale: 1.09, rot: 7 };
 const DEFAULT_NAME_HAND = { dx: 10, dy: 11, scale: 1.09, rot: 7 };
 const DEFAULT_CAPTION_BOX = { x: 35.2, y: 81.6, width: 63, scale: 1.0 };
 
+const initialLang = i18n
+  ? i18n.normalizeLanguage(localStorage.getItem(LANGUAGE_STORAGE_KEY) || "en")
+  : "en";
+if (i18n) i18n.setLanguage(initialLang);
+
 let currentTikTokStatus = "disconnected";
+let lastTikTokInfo = null;
+let lastServerConnected = null;
+let lastLiveState = null;
 let eventHistory = [];
 let selectedCategory = "medium";
 let selectedSampleIdx = 0;
 let uploadedDataUrl = null;
 let overlayConfig = {
+  language: initialLang,
   speedMultiplier: 0.65,
   soundEnabled: true,
   soundVolume: 0.65,
@@ -43,8 +56,18 @@ const savedUsername = localStorage.getItem(USERNAME_STORAGE_KEY);
 $("tiktok-username").value =
   savedUsername && savedUsername.trim() ? savedUsername : DEFAULT_USERNAME;
 
+function pushTikTokPrefs() {
+  const username = ($("tiktok-username")?.value || "").trim().replace(/^@/, "");
+  const signApiKey = ($("euler-api-key")?.value || "").trim();
+  socket.emit("tiktok:prefs", {
+    username: username || DEFAULT_USERNAME,
+    signApiKey
+  });
+}
+
 $("tiktok-username").addEventListener("input", () => {
   localStorage.setItem(USERNAME_STORAGE_KEY, $("tiktok-username").value);
+  pushTikTokPrefs();
 });
 
 const savedEulerKey = localStorage.getItem(EULER_KEY_STORAGE_KEY);
@@ -55,6 +78,7 @@ $("euler-api-key").addEventListener("input", () => {
   const val = $("euler-api-key").value.trim();
   if (val) localStorage.setItem(EULER_KEY_STORAGE_KEY, val);
   else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
+  pushTikTokPrefs();
 });
 
 $("tiktok-username").addEventListener("keydown", (event) => {
@@ -79,9 +103,11 @@ function loadSavedCalibration() {
 
 function saveCalibrationLocally() {
   try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, overlayConfig.language || "en");
     localStorage.setItem(
       CALIBRATION_STORAGE_KEY,
       JSON.stringify({
+        language: overlayConfig.language || "en",
         speedMultiplier: overlayConfig.speedMultiplier,
         soundEnabled: overlayConfig.soundEnabled,
         soundVolume: overlayConfig.soundVolume,
@@ -92,6 +118,142 @@ function saveCalibrationLocally() {
     );
   } catch {}
 }
+
+function syncLanguageToggleButtons(lang) {
+  const code = i18n ? i18n.normalizeLanguage(lang) : "en";
+  ["en", "es"].forEach((opt) => {
+    const btn = $(`lang-btn-${opt}`);
+    if (!btn) return;
+    const isActive = opt === code;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+}
+
+function renderServerPill() {
+  const pill = $("server-pill");
+  if (!pill) return;
+  if (lastServerConnected === true) {
+    pill.className = "pill connected";
+    pill.textContent = t("topbar.server.connected");
+  } else if (lastServerConnected === false) {
+    pill.className = "pill disconnected";
+    pill.textContent = t("topbar.server.disconnected");
+  } else {
+    pill.className = "pill disconnected";
+    pill.textContent = t("topbar.server.connecting");
+  }
+}
+
+function applyControlLanguage(lang, { broadcast = false } = {}) {
+  const code = i18n ? i18n.setLanguage(lang) : "en";
+  overlayConfig.language = code;
+  localStorage.setItem(LANGUAGE_STORAGE_KEY, code);
+  document.title = t("app.title.control");
+  if (i18n) i18n.applyTranslations(document, code);
+  syncLanguageToggleButtons(code);
+
+  // Re-render all dynamic labels in the active language
+  renderServerPill();
+  renderTikTokStatus(lastTikTokInfo || { status: currentTikTokStatus, connected: currentTikTokStatus === "connected" });
+  renderSpeedLabel();
+  $("sound-toggle-btn").textContent = overlayConfig.soundEnabled ? t("s2.asmrOn") : t("s2.asmrOff");
+  if ($("caption-drag-toggle-btn")) {
+    $("caption-drag-toggle-btn").textContent = overlayConfig.captionEditMode
+      ? t("cal.dragOn")
+      : t("cal.dragOff");
+  }
+  if ($("flag-bubbles-toggle-btn")) {
+    $("flag-bubbles-toggle-btn").textContent =
+      overlayConfig.flagBubblesEnabled === false ? t("s3.flagBubblesOff") : t("s3.flagBubblesOn");
+  }
+  $("background-status").textContent = overlayConfig.customBackgroundUrl
+    ? t("assets.bgChanged", { name: overlayConfig.customBackgroundName || t("assets.bgCustomFallback") })
+    : t("assets.bgDefault");
+  $("audio-status").textContent = overlayConfig.customAudioUrl
+    ? t("assets.audioCustom", { name: overlayConfig.customAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.audioDefault");
+  $("writing-audio-status").textContent = overlayConfig.customWritingAudioUrl
+    ? t("assets.writeAudioCustom", { name: overlayConfig.customWritingAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.writeAudioDefault");
+  $("paper-audio-status").textContent = overlayConfig.customPaperAudioUrl
+    ? t("assets.paperAudioCustom", { name: overlayConfig.customPaperAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.paperAudioDefault");
+  if (typeof renderOverlayStatus === "function" && lastOverlayStatus) {
+    renderOverlayStatus(lastOverlayStatus);
+  }
+  if (typeof updateSimGiftPreview === "function") {
+    updateSimGiftPreview();
+  }
+  if (typeof renderLiveTables === "function" && lastLiveState) {
+    renderLiveTables(lastLiveState);
+  }
+  if (typeof renderEventFeed === "function") {
+    renderEventFeed();
+  }
+
+  if (broadcast) {
+    saveCalibrationLocally();
+    socket.emit("overlay:config:update", { language: code });
+  }
+}
+
+["en", "es"].forEach((code) => {
+  const btn = $(`lang-btn-${code}`);
+  if (btn) {
+    btn.addEventListener("click", () => {
+      if (overlayConfig.language !== code) {
+        applyControlLanguage(code, { broadcast: true });
+      }
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 1B. STUDIO TAB NAVIGATION (Grouped Controls with Subcategories)
+// ---------------------------------------------------------------------------
+const STUDIO_TAB_IDS = ["tiktok", "calibration", "assets", "simulator", "monitor"];
+
+function setActiveStudioTab(tabId, { persist = true } = {}) {
+  const target = STUDIO_TAB_IDS.includes(tabId) ? tabId : "tiktok";
+  document.querySelectorAll(".studio-tab[data-tab]").forEach((btn) => {
+    const isActive = btn.getAttribute("data-tab") === target;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+  });
+  document.querySelectorAll(".tab-panel[data-tab-panel]").forEach((panel) => {
+    const isActive = panel.getAttribute("data-tab-panel") === target;
+    panel.classList.toggle("active", isActive);
+    panel.hidden = !isActive;
+  });
+  if (persist) {
+    try {
+      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, target);
+    } catch {}
+  }
+}
+
+document.querySelectorAll(".studio-tab[data-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setActiveStudioTab(btn.getAttribute("data-tab"));
+  });
+  btn.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const idx = STUDIO_TAB_IDS.indexOf(btn.getAttribute("data-tab"));
+    if (idx === -1) return;
+    const nextIdx =
+      event.key === "ArrowRight"
+        ? (idx + 1) % STUDIO_TAB_IDS.length
+        : (idx - 1 + STUDIO_TAB_IDS.length) % STUDIO_TAB_IDS.length;
+    const nextTab = STUDIO_TAB_IDS[nextIdx];
+    setActiveStudioTab(nextTab);
+    const nextBtn = $(`tab-btn-${nextTab}`);
+    if (nextBtn) nextBtn.focus();
+  });
+});
+
+setActiveStudioTab(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) || "tiktok", { persist: false });
 
 // ---------------------------------------------------------------------------
 // 2. ELECTRON DESKTOP ACTIONS
@@ -109,22 +271,24 @@ if (desktopApi && desktopApi.isDesktop) {
 // 3. TIKTOK CONNECTOR CONTROLS
 // ---------------------------------------------------------------------------
 function renderTikTokStatus(info) {
+  lastTikTokInfo = info || lastTikTokInfo;
   const status = info?.status || (info?.connected ? "connected" : "disconnected");
   currentTikTokStatus = status;
 
   const pill = $("tiktok-pill");
   pill.className = `pill ${status}`;
-  pill.textContent = `TikTok: ${status}`;
+  const statusLabel = t(`topbar.tiktok.status.${status}`);
+  pill.textContent = t("topbar.tiktok.prefix", { status: statusLabel });
 
   $("tiktok-message").textContent =
     info?.message ||
     (status === "connected"
-      ? `Connected to @${info?.username || DEFAULT_USERNAME}`
-      : "TikTok connector not started. Click Connect when ready.");
+      ? t("s1.defaultConnected", { username: info?.username || DEFAULT_USERNAME })
+      : t("s1.defaultDisconnected"));
 
   const roomBadge = $("tiktok-room");
   if (status === "connected" && info?.roomId) {
-    roomBadge.textContent = `Room ${info.roomId}`;
+    roomBadge.textContent = t("s1.room", { roomId: info.roomId });
     roomBadge.classList.remove("hidden");
   } else {
     roomBadge.textContent = "";
@@ -135,10 +299,10 @@ function renderTikTokStatus(info) {
   $("tiktok-username").disabled = busy;
   $("euler-api-key").disabled = busy;
   $("tiktok-connect").disabled = busy;
-  $("tiktok-connect").textContent = status === "connecting" ? "Connecting…" : "Connect";
+  $("tiktok-connect").textContent = status === "connecting" ? t("s1.connecting") : t("s1.connect");
   $("tiktok-disconnect").disabled = status !== "connected" && status !== "connecting";
   if ($("euler-badge")) {
-    $("euler-badge").textContent = info?.eulerConfigured ? "(EulerStream active)" : "(no key)";
+    $("euler-badge").textContent = info?.eulerConfigured ? t("s1.eulerActive") : t("s1.eulerNoKey");
   }
 }
 
@@ -149,7 +313,7 @@ function connectTikTok() {
     renderTikTokStatus({
       status: "error",
       connected: false,
-      message: "Enter a TikTok @username before connecting."
+      message: t("s1.enterUsernameError")
     });
     $("tiktok-username").focus();
     return;
@@ -163,7 +327,7 @@ function connectTikTok() {
     connected: false,
     username: raw,
     eulerConfigured: true,
-    message: `Connecting to @${raw} via EulerStream…`
+    message: t("s1.connectingMsg", { username: raw })
   });
 
   socket.emit(
@@ -178,7 +342,7 @@ function connectTikTok() {
         status: "error",
         connected: false,
         username: raw,
-        message: response.error || "Could not connect to TikTok LIVE."
+        message: response.error || t("s1.connectFailed")
       });
     }
   });
@@ -221,14 +385,20 @@ function renderSpeedLabel() {
   const eff = Number(lastOverlayStatus.effectiveSpeed) || base;
   const boost = Number(lastOverlayStatus.queueBoost) || 1;
   $("speed-value-label").textContent =
-    boost > 1.01 ? `${base.toFixed(2)}x → ${eff.toFixed(2)}x (auto)` : `${base.toFixed(2)}x`;
+    boost > 1.01
+      ? t("s2.speedAuto", { base: base.toFixed(2), eff: eff.toFixed(2) })
+      : `${base.toFixed(2)}x`;
 }
 
 function syncConfigUI(cfg) {
   if (!cfg) return;
+  const prevLang = overlayConfig.language;
   overlayConfig = {
     ...overlayConfig,
     ...cfg,
+    language: i18n
+      ? i18n.normalizeLanguage(cfg.language || overlayConfig.language || "en")
+      : cfg.language || overlayConfig.language || "en",
     handAdj: { ...overlayConfig.handAdj, ...(cfg.handAdj || {}) },
     writingNameHandPosition: {
       ...overlayConfig.writingNameHandPosition,
@@ -240,6 +410,9 @@ function syncConfigUI(cfg) {
       ...(cfg.captionBox || {})
     }
   };
+  if (overlayConfig.language !== prevLang) {
+    applyControlLanguage(overlayConfig.language, { broadcast: false });
+  }
   saveCalibrationLocally();
 
   if (document.activeElement !== $("speed-slider")) {
@@ -251,7 +424,7 @@ function syncConfigUI(cfg) {
     $("volume-slider").value = volPct;
   }
   $("volume-value-label").textContent = `${volPct}%`;
-  $("sound-toggle-btn").textContent = overlayConfig.soundEnabled ? "ASMR: On" : "ASMR: Off";
+  $("sound-toggle-btn").textContent = overlayConfig.soundEnabled ? t("s2.asmrOn") : t("s2.asmrOff");
 
   const draw = overlayConfig.handAdj;
   $("hx").value = Math.round(draw.dx);
@@ -284,17 +457,17 @@ function syncConfigUI(cfg) {
   if ($("caps-v")) $("caps-v").textContent = Math.round(cap.scale * 100);
   if ($("caption-drag-toggle-btn")) {
     $("caption-drag-toggle-btn").textContent = overlayConfig.captionEditMode
-      ? "Drag Mode: On"
-      : "Drag Mode: Off";
+      ? t("cal.dragOn")
+      : t("cal.dragOff");
   }
   if ($("flag-bubbles-toggle-btn")) {
     $("flag-bubbles-toggle-btn").textContent =
-      overlayConfig.flagBubblesEnabled === false ? "Flag Bubbles: Off" : "Flag Bubbles: On";
+      overlayConfig.flagBubblesEnabled === false ? t("s3.flagBubblesOff") : t("s3.flagBubblesOn");
   }
 
   $("background-status").textContent = overlayConfig.customBackgroundUrl
-    ? `Background changed: ${overlayConfig.customBackgroundName || "Custom image"}`
-    : "Using the default workspace background.";
+    ? t("assets.bgChanged", { name: overlayConfig.customBackgroundName || t("assets.bgCustomFallback") })
+    : t("assets.bgDefault");
 
   if (overlayConfig.customHandUrl) {
     $("reset-hand-btn").classList.remove("hidden");
@@ -303,16 +476,16 @@ function syncConfigUI(cfg) {
   }
 
   $("audio-status").textContent = overlayConfig.customAudioUrl
-    ? `Custom drawing sound: ${overlayConfig.customAudioName || "Uploaded audio"} (synced to speed)`
-    : "Using the default drawing pencil sound.";
+    ? t("assets.audioCustom", { name: overlayConfig.customAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.audioDefault");
 
   $("writing-audio-status").textContent = overlayConfig.customWritingAudioUrl
-    ? `Custom writing sound: ${overlayConfig.customWritingAudioName || "Uploaded audio"} (synced to speed)`
-    : "Using the default writing name sound.";
+    ? t("assets.writeAudioCustom", { name: overlayConfig.customWritingAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.writeAudioDefault");
 
   $("paper-audio-status").textContent = overlayConfig.customPaperAudioUrl
-    ? `Custom paper remove sound: ${overlayConfig.customPaperAudioName || "Uploaded audio"}`
-    : "Using the default paper remove sound.";
+    ? t("assets.paperAudioCustom", { name: overlayConfig.customPaperAudioName || t("assets.uploadedAudioFallback") })
+    : t("assets.paperAudioDefault");
 }
 
 function bindHandCalibration(controls, resetBtn, profileKey, defaults) {
@@ -378,7 +551,7 @@ if ($("caption-drag-toggle-btn")) {
   $("caption-drag-toggle-btn").addEventListener("click", () => {
     const next = !overlayConfig.captionEditMode;
     overlayConfig.captionEditMode = next;
-    $("caption-drag-toggle-btn").textContent = next ? "Drag Mode: On" : "Drag Mode: Off";
+    $("caption-drag-toggle-btn").textContent = next ? t("cal.dragOn") : t("cal.dragOff");
     pushConfigPatch({ captionEditMode: next });
     if (next && desktopApi && desktopApi.isDesktop) {
       desktopApi.focusOverlay();
@@ -396,7 +569,7 @@ if ($("flag-bubbles-toggle-btn")) {
   $("flag-bubbles-toggle-btn").addEventListener("click", () => {
     const next = overlayConfig.flagBubblesEnabled === false;
     overlayConfig.flagBubblesEnabled = next;
-    $("flag-bubbles-toggle-btn").textContent = next ? "Flag Bubbles: On" : "Flag Bubbles: Off";
+    $("flag-bubbles-toggle-btn").textContent = next ? t("s3.flagBubblesOn") : t("s3.flagBubblesOff");
     pushConfigPatch({ flagBubblesEnabled: next });
   });
 }
@@ -479,7 +652,7 @@ $("volume-slider").addEventListener("input", (event) => {
 
 $("sound-toggle-btn").addEventListener("click", () => {
   const next = !overlayConfig.soundEnabled;
-  $("sound-toggle-btn").textContent = next ? "ASMR: On" : "ASMR: Off";
+  $("sound-toggle-btn").textContent = next ? t("s2.asmrOn") : t("s2.asmrOff");
   pushConfigPatch({ soundEnabled: next });
   if (next) {
     socket.emit("overlay:command", { action: "test-sound" });
@@ -489,7 +662,7 @@ $("sound-toggle-btn").addEventListener("click", () => {
 $("test-sound-btn").addEventListener("click", () => {
   if (!overlayConfig.soundEnabled) {
     pushConfigPatch({ soundEnabled: true });
-    $("sound-toggle-btn").textContent = "ASMR: On";
+    $("sound-toggle-btn").textContent = t("s2.asmrOn");
   }
   socket.emit("overlay:command", { action: "test-sound" });
 });
@@ -498,7 +671,7 @@ $("audio-upload").addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
-    $("audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    $("audio-status").textContent = t("assets.audioInvalid");
     return;
   }
   const reader = new FileReader();
@@ -507,13 +680,13 @@ $("audio-upload").addEventListener("change", (event) => {
       customAudioUrl: reader.result,
       customAudioName: file.name
     });
-    $("audio-status").textContent = `Custom sound: ${file.name} (synced to speed)`;
+    $("audio-status").textContent = t("assets.audioCustom", { name: file.name });
     if (overlayConfig.soundEnabled) {
       socket.emit("overlay:command", { action: "test-sound" });
     }
   };
   reader.onerror = () => {
-    $("audio-status").textContent = "Could not read that audio file. Please try another.";
+    $("audio-status").textContent = t("assets.audioReadError");
   };
   reader.readAsDataURL(file);
 });
@@ -524,13 +697,13 @@ $("reset-audio-btn").addEventListener("click", () => {
     customAudioUrl: null,
     customAudioName: null
   });
-  $("audio-status").textContent = "Using the default drawing pencil sound.";
+  $("audio-status").textContent = t("assets.audioDefault");
 });
 
 $("test-writing-sound-btn").addEventListener("click", () => {
   if (!overlayConfig.soundEnabled) {
     pushConfigPatch({ soundEnabled: true });
-    $("sound-toggle-btn").textContent = "ASMR: On";
+    $("sound-toggle-btn").textContent = t("s2.asmrOn");
   }
   socket.emit("overlay:command", { action: "test-writing-sound" });
 });
@@ -539,7 +712,7 @@ $("writing-audio-upload").addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
-    $("writing-audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    $("writing-audio-status").textContent = t("assets.audioInvalid");
     return;
   }
   const reader = new FileReader();
@@ -548,13 +721,13 @@ $("writing-audio-upload").addEventListener("change", (event) => {
       customWritingAudioUrl: reader.result,
       customWritingAudioName: file.name
     });
-    $("writing-audio-status").textContent = `Custom writing sound: ${file.name} (synced to speed)`;
+    $("writing-audio-status").textContent = t("assets.writeAudioCustom", { name: file.name });
     if (overlayConfig.soundEnabled) {
       socket.emit("overlay:command", { action: "test-writing-sound" });
     }
   };
   reader.onerror = () => {
-    $("writing-audio-status").textContent = "Could not read that audio file. Please try another.";
+    $("writing-audio-status").textContent = t("assets.audioReadError");
   };
   reader.readAsDataURL(file);
 });
@@ -565,13 +738,13 @@ $("reset-writing-audio-btn").addEventListener("click", () => {
     customWritingAudioUrl: null,
     customWritingAudioName: null
   });
-  $("writing-audio-status").textContent = "Using the default writing name sound.";
+  $("writing-audio-status").textContent = t("assets.writeAudioDefault");
 });
 
 $("test-paper-sound-btn").addEventListener("click", () => {
   if (!overlayConfig.soundEnabled) {
     pushConfigPatch({ soundEnabled: true });
-    $("sound-toggle-btn").textContent = "ASMR: On";
+    $("sound-toggle-btn").textContent = t("s2.asmrOn");
   }
   socket.emit("overlay:command", { action: "test-paper-sound" });
 });
@@ -580,7 +753,7 @@ $("paper-audio-upload").addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   if (!file.type.startsWith("audio/") && file.type !== "application/ogg") {
-    $("paper-audio-status").textContent = "Please choose an audio file (WAV, MP3, M4A, OGG).";
+    $("paper-audio-status").textContent = t("assets.audioInvalid");
     return;
   }
   const reader = new FileReader();
@@ -589,13 +762,13 @@ $("paper-audio-upload").addEventListener("change", (event) => {
       customPaperAudioUrl: reader.result,
       customPaperAudioName: file.name
     });
-    $("paper-audio-status").textContent = `Custom paper remove sound: ${file.name}`;
+    $("paper-audio-status").textContent = t("assets.paperAudioCustom", { name: file.name });
     if (overlayConfig.soundEnabled) {
       socket.emit("overlay:command", { action: "test-paper-sound" });
     }
   };
   reader.onerror = () => {
-    $("paper-audio-status").textContent = "Could not read that audio file. Please try another.";
+    $("paper-audio-status").textContent = t("assets.audioReadError");
   };
   reader.readAsDataURL(file);
 });
@@ -606,7 +779,7 @@ $("reset-paper-audio-btn").addEventListener("click", () => {
     customPaperAudioUrl: null,
     customPaperAudioName: null
   });
-  $("paper-audio-status").textContent = "Using the default paper remove sound.";
+  $("paper-audio-status").textContent = t("assets.paperAudioDefault");
 });
 
 $("pause-animation-btn").addEventListener("click", () => {
@@ -621,7 +794,7 @@ $("background-upload").addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   if (!file.type.startsWith("image/")) {
-    $("background-status").textContent = "Please choose an image file.";
+    $("background-status").textContent = t("assets.bgInvalid");
     return;
   }
   const reader = new FileReader();
@@ -630,10 +803,10 @@ $("background-upload").addEventListener("change", (event) => {
       customBackgroundUrl: reader.result,
       customBackgroundName: file.name
     });
-    $("background-status").textContent = `Background changed: ${file.name}`;
+    $("background-status").textContent = t("assets.bgChanged", { name: file.name });
   };
   reader.onerror = () => {
-    $("background-status").textContent = "Could not read that image. Please try another file.";
+    $("background-status").textContent = t("assets.bgReadError");
   };
   reader.readAsDataURL(file);
 });
@@ -644,7 +817,7 @@ $("reset-background-btn").addEventListener("click", () => {
     customBackgroundUrl: null,
     customBackgroundName: null
   });
-  $("background-status").textContent = "Using the default workspace background.";
+  $("background-status").textContent = t("assets.bgDefault");
 });
 
 $("custom-hand-upload").addEventListener("change", (event) => {
@@ -667,18 +840,25 @@ $("reset-hand-btn").addEventListener("click", () => {
 function renderOverlayStatus(info) {
   if (!info) return;
   lastOverlayStatus = {
+    ...info,
     queueLength: info.queueLength || 0,
     effectiveSpeed: info.effectiveSpeed || overlayConfig.speedMultiplier,
     queueBoost: info.queueBoost || 1
   };
   renderSpeedLabel();
-  $("overlay-status-label").textContent = info.statusText || "Ready for TikTok Live";
+  $("overlay-status-label").textContent = info.statusText || t("status.ready");
   $("overlay-status-dot").className = `dot ${info.isDrawing ? "drawing" : "ready"}`;
-  $("queue-badge").textContent = `Queue: ${info.queueLength || 0}`;
+  $("queue-badge").textContent = t("s2.queueBadge", { count: info.queueLength || 0 });
+  const tabQueuePill = $("tab-queue-pill");
+  if (tabQueuePill) {
+    const qLen = info.queueLength || 0;
+    tabQueuePill.textContent = String(qLen);
+    tabQueuePill.classList.toggle("hidden", qLen === 0);
+  }
 
   const pauseBtn = $("pause-animation-btn");
   pauseBtn.disabled = false;
-  pauseBtn.textContent = info.animationPaused ? "Resume live" : "Pause live";
+  pauseBtn.textContent = info.animationPaused ? t("s2.resumeLive") : t("s2.pauseLive");
   pauseBtn.classList.toggle("primary", Boolean(info.animationPaused));
   pauseBtn.classList.toggle("secondary-btn", !info.animationPaused);
 }
@@ -934,11 +1114,11 @@ const SIM_GIFT_CATALOG = {
 };
 
 function getTierNameForCoins(coins) {
-  if (coins >= 500) return "Los Patrones";
-  if (coins >= 100) return "Super Tuanis";
-  if (coins >= 20) return "Los Tuanis";
-  if (coins >= 1) return "Broderes";
-  return "Viewer";
+  if (coins >= 500) return t("tier.super_big.label");
+  if (coins >= 100) return t("tier.big.label");
+  if (coins >= 20) return t("tier.medium.label");
+  if (coins >= 1) return t("tier.small.label");
+  return t("tier.viewer.short");
 }
 
 function updateSimGiftPreview() {
@@ -949,7 +1129,12 @@ function updateSimGiftPreview() {
   const item = SIM_GIFT_CATALOG[selectEl.value] || SIM_GIFT_CATALOG.rose;
   const qty = Math.max(1, Math.min(999, Math.round(Number(qtyEl.value) || 1)));
   const total = qty * item.unitCoins;
-  previewEl.textContent = `${qty} × ${item.giftName} = ${total.toLocaleString()} coins → ${getTierNameForCoins(total)}`;
+  previewEl.textContent = t("s3.giftPreview", {
+    qty,
+    gift: item.giftName,
+    total: total.toLocaleString(),
+    tier: getTierNameForCoins(total)
+  });
 }
 
 if ($("sim-gift-select")) {
@@ -1203,23 +1388,49 @@ function formatTime(ts) {
 }
 
 function formatEvent(event) {
+  const guest = t("event.guest");
   switch (event.type) {
     case "join":
-      return `${event.viewer?.username || "Guest"} joined (B&W sketch)`;
+      return t("event.join", { user: event.viewer?.username || guest });
     case "like":
-      return `${event.viewer?.username || "Guest"} sent ${event.likeCount || 1} likes (+${Number(event.points || 0).toLocaleString()} pts)`;
+      return t("event.like", {
+        user: event.viewer?.username || guest,
+        count: event.likeCount || 1,
+        points: Number(event.points || 0).toLocaleString()
+      });
     case "chat":
-      return `${event.viewer?.username || "Guest"} commented${event.comment ? ` "${event.comment}"` : ""} (+${Number(event.points || 0).toLocaleString()} pts)`;
+      return t("event.chat", {
+        user: event.viewer?.username || guest,
+        comment: event.comment ? ` "${event.comment}"` : "",
+        points: Number(event.points || 0).toLocaleString()
+      });
     case "share":
-      return `${event.viewer?.username || "Guest"} shared the LIVE (+${Number(event.points || 0).toLocaleString()} pts)`;
-    case "top3_reward":
-      return `🏆 Top #${event.rank || 1} ${event.viewer?.username || "Guest"} (${Number(event.points || 0).toLocaleString()} pts) rewarded to ${event.categoryLabel || "Broderes"}!`;
+      return t("event.share", {
+        user: event.viewer?.username || guest,
+        points: Number(event.points || 0).toLocaleString()
+      });
+    case "top3_reward": {
+      const catKey = event.category ? `tier.${event.category}.label` : "tier.small.label";
+      return t("event.top3Reward", {
+        rank: event.rank || 1,
+        user: event.viewer?.username || guest,
+        points: Number(event.points || 0).toLocaleString(),
+        category: t(catKey)
+      });
+    }
     case "gift": {
-      const catLabel = event.gift?.categoryLabel || "Gift";
-      return `[${catLabel}] ${event.viewer?.username || "Guest"} sent ${event.gift?.quantity || 1} × ${event.gift?.name || "Gift"} (${Number(event.gift?.score || 0).toLocaleString()} coins)`;
+      const catKey = event.gift?.category ? `tier.${event.gift.category}.label` : null;
+      const catLabel = catKey ? t(catKey) : event.gift?.categoryLabel || "Gift";
+      return t("event.gift", {
+        category: catLabel,
+        user: event.viewer?.username || guest,
+        qty: event.gift?.quantity || 1,
+        gift: event.gift?.name || "Gift",
+        coins: Number(event.gift?.score || 0).toLocaleString()
+      });
     }
     case "system":
-      return event.message || "System update";
+      return event.message || t("event.systemFallback");
     default:
       return `${event.type}`;
   }
@@ -1234,7 +1445,7 @@ function renderEventFeed() {
   const feed = $("event-feed");
   if (!eventHistory.length) {
     feed.className = "event-feed empty";
-    feed.textContent = "No events yet.";
+    feed.textContent = t("s5.noEvents");
     return;
   }
 
@@ -1248,23 +1459,60 @@ function renderEventFeed() {
     .join("");
 }
 
+function renderLiveTables(state) {
+  if (!state) return;
+  lastLiveState = state;
+  const joins = state.joins || [];
+  const gifters = state.gifters || [];
+
+  $("viewer-count").textContent = state.viewerCount || 0;
+  $("join-count").textContent = joins.length;
+  $("gifter-count").textContent = gifters.length;
+
+  $("join-table").className = "table" + (joins.length ? "" : " empty");
+  $("join-table").innerHTML = joins.length
+    ? `<div class="table-row head join-row"><span>${escapeHtml(t("s4.colViewer"))}</span><span>${escapeHtml(t("s4.colJoined"))}</span></div>` +
+      joins
+        .slice(0, 12)
+        .map(
+          (j) =>
+            `<div class="table-row join-row"><span class="user-cell">${renderAvatar(j.avatarUrl, j.username)}<span>${escapeHtml(j.username)}</span></span><span class="muted">${escapeHtml(formatTime(j.joinedAt))}</span></div>`
+        )
+        .join("")
+    : escapeHtml(t("s4.noJoins"));
+
+  $("gifter-table").className = "table" + (gifters.length ? "" : " empty");
+  $("gifter-table").innerHTML = gifters.length
+    ? `<div class="table-row head"><span>${escapeHtml(t("s4.colGifter"))}</span><span>${escapeHtml(t("s4.colGifts"))}</span><span>${escapeHtml(t("s4.colPoints"))}</span></div>` +
+      gifters
+        .map(
+          (g) =>
+            `<div class="table-row"><span class="user-cell">${renderAvatar(g.avatarUrl, g.username)}<span>${escapeHtml(g.username)}</span></span><span>${g.gifts}</span><span>${Number(g.score).toLocaleString()}</span></div>`
+        )
+        .join("")
+    : escapeHtml(t("s4.noGifts"));
+}
+
 // ---------------------------------------------------------------------------
 // 7. SOCKET.IO SYNC
 // ---------------------------------------------------------------------------
 socket.on("connect", () => {
-  $("server-pill").className = "pill connected";
-  $("server-pill").textContent = "Server: connected";
+  lastServerConnected = true;
+  renderServerPill();
   socket.emit("request:state");
+  pushTikTokPrefs();
 
   const savedCal = loadSavedCalibration();
-  if (savedCal) {
-    socket.emit("overlay:config:update", savedCal);
-  }
+  const initialPatch = {
+    ...(savedCal || {}),
+    language: overlayConfig.language || initialLang
+  };
+  socket.emit("overlay:config:update", initialPatch);
 });
 
 socket.on("disconnect", () => {
-  $("server-pill").className = "pill disconnected";
-  $("server-pill").textContent = "Server: disconnected";
+  lastServerConnected = false;
+  renderServerPill();
 });
 
 socket.on("tiktok:status", (info) => renderTikTokStatus(info));
@@ -1282,38 +1530,9 @@ socket.on("live:event", (event) => {
   renderEventFeed();
 });
 
-socket.on("state:update", (state) => {
-  const joins = state.joins || [];
-  const gifters = state.gifters || [];
-
-  $("viewer-count").textContent = state.viewerCount || 0;
-  $("join-count").textContent = joins.length;
-  $("gifter-count").textContent = gifters.length;
-
-  $("join-table").className = "table" + (joins.length ? "" : " empty");
-  $("join-table").innerHTML = joins.length
-    ? '<div class="table-row head join-row"><span>Viewer</span><span>Joined</span></div>' +
-      joins
-        .slice(0, 12)
-        .map(
-          (j) =>
-            `<div class="table-row join-row"><span class="user-cell">${renderAvatar(j.avatarUrl, j.username)}<span>${escapeHtml(j.username)}</span></span><span class="muted">${escapeHtml(formatTime(j.joinedAt))}</span></div>`
-        )
-        .join("")
-    : "No joins yet.";
-
-  $("gifter-table").className = "table" + (gifters.length ? "" : " empty");
-  $("gifter-table").innerHTML = gifters.length
-    ? '<div class="table-row head"><span>Gifter</span><span>Gifts</span><span>Points</span></div>' +
-      gifters
-        .map(
-          (g) =>
-            `<div class="table-row"><span class="user-cell">${renderAvatar(g.avatarUrl, g.username)}<span>${escapeHtml(g.username)}</span></span><span>${g.gifts}</span><span>${Number(g.score).toLocaleString()}</span></div>`
-        )
-        .join("")
-    : "No gifts yet.";
-});
+socket.on("state:update", (state) => renderLiveTables(state));
 
 // Initial UI setup
 renderSampleSelector();
 setCategoryUI("medium");
+applyControlLanguage(initialLang, { broadcast: false });

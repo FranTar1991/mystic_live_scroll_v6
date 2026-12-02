@@ -31,12 +31,12 @@
       <!-- Layer 3: Portrait Canvas -->
       <div id="portrait-stage-box">
         <canvas id="portrait-canvas" width="420" height="445"></canvas>
-        <!-- Gift Sketch + Stacked Gift Tally + "Gracias ;D" Note (Color / Gift tier only) -->
+        <!-- Gift Sketch + Stacked Gift Tally + Thank-You Note (Color / Gift tier only) -->
         <div id="gift-sketch-note" class="hidden" aria-hidden="true">
           <canvas id="gift-sketch-canvas" width="120" height="120"></canvas>
           <div id="gift-tally-list" class="hidden"></div>
           <div id="gift-gracias-mask">
-            <span id="gift-gracias-text">Gracias ;D</span>
+            <span id="gift-gracias-text" data-i18n="overlay.giftGracias">Thank you ;D</span>
           </div>
         </div>
       </div>
@@ -50,28 +50,28 @@
     </div>
 
     <!-- Layer 4.2: Persistent Lower-Left Paper Queue Counters (Premium + Free, never disappear on sheet swap) -->
-    <div id="paper-queue-badge" aria-label="Personas esperando en fila">
+    <div id="paper-queue-badge" aria-label="Queue waiting">
       <div class="paper-queue-boxes">
-        <div id="queue-box-premium" class="queue-count-box premium" title="Fila prioritaria">
+        <div id="queue-box-premium" class="queue-count-box premium" title="Priority queue" data-i18n-title="overlay.queuePriorityTitle">
           <span class="queue-box-crown" aria-hidden="true">👑</span>
           <span id="paper-queue-premium-count" class="queue-box-num">0</span>
         </div>
-        <div id="queue-box-free" class="queue-count-box free" title="Fila gratis">
+        <div id="queue-box-free" class="queue-count-box free" title="Free queue" data-i18n-title="overlay.queueFreeTitle">
           <span id="paper-queue-free-count" class="queue-box-num">0</span>
         </div>
       </div>
-      <span class="paper-queue-label">esperando</span>
+      <span class="paper-queue-label" data-i18n="overlay.queueWaiting">waiting</span>
     </div>
 
-    <!-- Layer 4.5: Elegant Right-Side Top 10 Leaderboard -->
+    <!-- Layer 4.5: Elegant Left-Side Top 10 Leaderboard -->
     <aside id="leaderboard-panel" aria-label="Live Top 10 Leaderboard">
       <div class="lb-header">
         <div class="lb-title-row">
           <span class="lb-crown" aria-hidden="true">✦</span>
-          <h2 class="lb-title">TOP 10</h2>
+          <h2 class="lb-title" data-i18n="overlay.lbTitle">TOP 10</h2>
           <span class="lb-crown" aria-hidden="true">✦</span>
         </div>
-        <div class="lb-timer-pill" title="Leaderboard resets every 3 minutes">
+        <div class="lb-timer-pill" title="Leaderboard resets every 3 minutes" data-i18n-title="overlay.lbTimerTitle">
           <span class="lb-timer-dot"></span>
           <span id="lb-countdown">03:00</span>
         </div>
@@ -79,7 +79,7 @@
       <div id="leaderboard-scroll">
         <ol id="leaderboard-list"></ol>
       </div>
-      <div class="lb-footer">❤️ Likes · 💬 Chat · 🔗 Share</div>
+      <div class="lb-footer" data-i18n="overlay.lbFooter">❤️ Likes · 💬 Chat · 🔗 Share</div>
     </aside>
 
     <!-- Layer 5: Photorealistic Artist Hand & Pencil Rig -->
@@ -88,33 +88,61 @@
     </div>
 
     <!-- Layer 6: Premium Tier Shout-Out Caption Banner -->
-    <div id="shoutout-caption" class="hidden" aria-live="polite" aria-hidden="true">
+    <div id="shoutout-caption" class="hidden" data-drag-hint="✥ Drag to position" aria-live="polite" aria-hidden="true">
       <div class="shoutout-shockwave" aria-hidden="true"></div>
       <div class="shoutout-card">
         <div class="shoutout-sheen" aria-hidden="true"></div>
         <div id="shoutout-crown" class="shoutout-crown hidden" aria-hidden="true">👑</div>
-        <div id="shoutout-kicker" class="shoutout-kicker">¡ATENCIÓN GENTE!</div>
+        <div id="shoutout-kicker" class="shoutout-kicker">ATTENTION EVERYONE!</div>
         <div id="shoutout-line" class="shoutout-line"></div>
       </div>
     </div>
 
-    <!-- Layer 7: Subtle Lower-Left Battle Mode Toggle -->
-    <button
-      id="battle-mode-toggle"
-      type="button"
-      role="switch"
-      aria-checked="false"
-      aria-label="Toggle Battle Mode"
-      title="Battle Mode"
-    >
-      <span class="battle-toggle-label">Battle</span>
-      <span class="battle-toggle-track" aria-hidden="true">
-        <span class="battle-toggle-thumb"></span>
-      </span>
-    </button>
+    <!-- Layer 7: Subtle Lower-Left Quick Controls (Battle Mode, Pause Live, TikTok Connect) -->
+    <div id="overlay-quick-controls" aria-label="Quick overlay controls">
+      <button
+        id="battle-mode-toggle"
+        class="overlay-quick-btn"
+        type="button"
+        role="switch"
+        aria-checked="false"
+        aria-label="Toggle Battle Mode"
+        title="Battle Mode"
+      >
+        <span class="battle-toggle-label" data-i18n="overlay.quick.battle">Battle</span>
+        <span class="battle-toggle-track" aria-hidden="true">
+          <span class="battle-toggle-thumb"></span>
+        </span>
+      </button>
+
+      <button
+        id="overlay-pause-toggle"
+        class="overlay-quick-btn"
+        type="button"
+        aria-pressed="false"
+        aria-label="Pause or resume live drawing"
+        title="Pause live"
+      >
+        <span class="quick-btn-icon" aria-hidden="true">⏸</span>
+        <span id="overlay-pause-label" data-i18n="overlay.quick.pause">Pause</span>
+      </button>
+
+      <button
+        id="overlay-tiktok-toggle"
+        class="overlay-quick-btn"
+        type="button"
+        data-status="disconnected"
+        aria-label="Connect or disconnect TikTok LIVE"
+        title="Connect to TikTok LIVE"
+      >
+        <span class="quick-status-dot" aria-hidden="true"></span>
+        <span id="overlay-tiktok-label" data-i18n="overlay.quick.tiktok">TikTok</span>
+      </button>
+    </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="i18n.js"></script>
   <script src="overlay.js"></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 (function () {
   function bootOverlay() {
     const socket = io();
+    const i18n = window.MysticI18n;
+    const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
 
     const stageContainer = document.getElementById("stage-container");
     const topGiftersRack = document.getElementById("top-gifters-rack");
@@ -39,6 +41,51 @@
     const shoutoutKicker = document.getElementById("shoutout-kicker");
     const shoutoutLine = document.getElementById("shoutout-line");
     const battleModeToggle = document.getElementById("battle-mode-toggle");
+    const overlayPauseToggle = document.getElementById("overlay-pause-toggle");
+    const overlayPauseLabel = document.getElementById("overlay-pause-label");
+    const overlayTikTokToggle = document.getElementById("overlay-tiktok-toggle");
+    const overlayTikTokLabel = document.getElementById("overlay-tiktok-label");
+
+    let overlayTikTokStatus = "disconnected";
+    let lastTikTokInfo = null;
+    let activeLanguage = "en";
+    let activeShoutout = null;
+    let activePaperTierMeta = null;
+
+    function syncPauseQuickButton() {
+      if (!overlayPauseToggle) return;
+      const paused = Boolean(state.animationPaused);
+      overlayPauseToggle.setAttribute("aria-pressed", paused ? "true" : "false");
+      overlayPauseToggle.title = paused ? t("overlay.quick.resumeTitle") : t("overlay.quick.pauseTitle");
+      const iconEl = overlayPauseToggle.querySelector(".quick-btn-icon");
+      if (iconEl) iconEl.textContent = paused ? "▶" : "⏸";
+      if (overlayPauseLabel) {
+        overlayPauseLabel.textContent = paused ? t("overlay.quick.resume") : t("overlay.quick.pause");
+      }
+    }
+
+    function syncTikTokQuickButton(info) {
+      if (info) lastTikTokInfo = info;
+      const src = info || lastTikTokInfo;
+      const status = src?.status || (src?.connected ? "connected" : "disconnected");
+      overlayTikTokStatus = status;
+      if (!overlayTikTokToggle) return;
+      overlayTikTokToggle.setAttribute("data-status", status);
+      const userLabel = src?.username ? `@${String(src.username).replace(/^@/, "")}` : "TikTok LIVE";
+      if (status === "connected") {
+        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.live");
+        overlayTikTokToggle.title = t("overlay.quick.connectedTitle", { user: userLabel });
+      } else if (status === "connecting") {
+        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.connecting");
+        overlayTikTokToggle.title = t("overlay.quick.connectingTitle", { user: userLabel });
+      } else if (status === "error") {
+        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.retry");
+        overlayTikTokToggle.title = src?.message || t("overlay.quick.errorTitle");
+      } else {
+        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.tiktok");
+        overlayTikTokToggle.title = t("overlay.quick.connectTitle", { user: userLabel });
+      }
+    }
 
     function setBattleMode(enabled) {
       const next = Boolean(enabled);
@@ -47,7 +94,9 @@
       }
       if (battleModeToggle) {
         battleModeToggle.setAttribute("aria-checked", next ? "true" : "false");
-        battleModeToggle.title = next ? "Exit Battle Mode" : "Battle Mode";
+        battleModeToggle.title = next
+          ? t("overlay.quick.battleExitTitle")
+          : t("overlay.quick.battleEnterTitle");
       }
       if (!state.isBusy) {
         parkHandResting();
@@ -57,10 +106,79 @@
       }
     }
 
+    function applyOverlayLanguage(lang) {
+      activeLanguage = i18n ? i18n.setLanguage(lang) : "en";
+      document.title = t("app.title.overlay");
+      if (i18n) i18n.applyTranslations(document, activeLanguage);
+      if (shoutoutCaption) {
+        shoutoutCaption.setAttribute("data-drag-hint", t("overlay.dragHint"));
+      }
+      if (battleModeToggle) {
+        const isBattle = stageContainer?.classList.contains("battle-mode");
+        battleModeToggle.title = isBattle
+          ? t("overlay.quick.battleExitTitle")
+          : t("overlay.quick.battleEnterTitle");
+      }
+      syncPauseQuickButton();
+      syncTikTokQuickButton();
+      if (captionBoxState && captionBoxState.editMode) {
+        showShoutoutCaption("@Fran_tardencilla", "super_big", t("tier.super_big.label"), {
+          persist: true,
+          replay: false
+        });
+      } else if (
+        activeShoutout &&
+        shoutoutCaption &&
+        !shoutoutCaption.classList.contains("hidden")
+      ) {
+        showShoutoutCaption(
+          activeShoutout.username,
+          activeShoutout.category,
+          t(`tier.${activeShoutout.category}.label`),
+          { replay: false }
+        );
+      }
+      if (activePaperTierMeta) {
+        applyPaperTierStyle(localizeTierMeta(activePaperTierMeta));
+      }
+      if (!state.isBusy) {
+        reportStatus(state.animationPaused ? getPausedStatusText() : t("status.ready"), false);
+      }
+    }
+
     if (battleModeToggle) {
       battleModeToggle.addEventListener("click", () => {
         const isActive = stageContainer?.classList.contains("battle-mode");
         setBattleMode(!isActive);
+      });
+    }
+
+    if (overlayPauseToggle) {
+      overlayPauseToggle.addEventListener("click", () => {
+        togglePause();
+      });
+    }
+
+    if (overlayTikTokToggle) {
+      overlayTikTokToggle.addEventListener("click", () => {
+        if (overlayTikTokStatus === "connected" || overlayTikTokStatus === "connecting") {
+          socket.emit("tiktok:disconnect", (response) => {
+            if (response?.status) syncTikTokQuickButton(response.status);
+          });
+        } else {
+          syncTikTokQuickButton({ status: "connecting", connected: false });
+          socket.emit("tiktok:connect", {}, (response) => {
+            if (response?.status) {
+              syncTikTokQuickButton(response.status);
+            } else if (response && !response.ok) {
+              syncTikTokQuickButton({
+                status: "error",
+                connected: false,
+                message: response.error
+              });
+            }
+          });
+        }
       });
     }
 
@@ -128,20 +246,30 @@
       }
     };
 
+    function localizeTierMeta(base) {
+      if (!base) return GIFT_TIERS.viewer;
+      const cat = base.category || "viewer";
+      return {
+        ...base,
+        label: t(`tier.${cat}.label`),
+        badgeText: cat === "viewer" ? "" : t(`tier.${cat}.badge`)
+      };
+    }
+
     function resolveGiftTier({ giftCategory, coins, tier } = {}) {
       const normalized = String(giftCategory || "").trim().toLowerCase();
       if (normalized && GIFT_TIERS[normalized]) {
-        return GIFT_TIERS[normalized];
+        return localizeTierMeta(GIFT_TIERS[normalized]);
       }
       const numCoins = Number(coins);
       if (Number.isFinite(numCoins) && numCoins > 0) {
-        if (numCoins >= 500) return GIFT_TIERS.super_big;
-        if (numCoins >= 100) return GIFT_TIERS.big;
-        if (numCoins >= 20) return GIFT_TIERS.medium;
-        return GIFT_TIERS.small;
+        if (numCoins >= 500) return localizeTierMeta(GIFT_TIERS.super_big);
+        if (numCoins >= 100) return localizeTierMeta(GIFT_TIERS.big);
+        if (numCoins >= 20) return localizeTierMeta(GIFT_TIERS.medium);
+        return localizeTierMeta(GIFT_TIERS.small);
       }
-      if (tier === "color") return GIFT_TIERS.small;
-      return GIFT_TIERS.viewer;
+      if (tier === "color") return localizeTierMeta(GIFT_TIERS.small);
+      return localizeTierMeta(GIFT_TIERS.viewer);
     }
 
     const DEFAULT_DESK_BG = "/assets/desk-bg.jpg";
@@ -248,6 +376,7 @@
       if (statusText !== undefined) state.statusText = statusText;
       if (isDrawing !== undefined) state.isDrawing = Boolean(isDrawing);
       updatePaperQueueBadge();
+      syncPauseQuickButton();
       socket.emit("overlay:status:report", {
         statusText: state.statusText,
         isDrawing: state.isDrawing,
@@ -584,6 +713,7 @@
       }
 
       const pinned = isSuperBig || wasPinned;
+      const isPaused = Boolean(state.animationPaused);
       const entry = {
         key,
         username: cleanUser,
@@ -592,8 +722,9 @@
         giftName,
         avatarSrc: resolveMediaUrl(avatarUrl) || makeInitialAvatarSvg(cleanUser),
         giftBadgeSrc: resolveMediaUrl(giftPictureUrl) || FALLBACK_GIFT_IMAGE,
-        expiresAt: Date.now() + ttlMs,
-        timerId: setTimeout(() => removeTopGifter(key), ttlMs)
+        remainingMs: ttlMs,
+        expiresAt: isPaused ? null : Date.now() + ttlMs,
+        timerId: isPaused ? null : setTimeout(() => removeTopGifter(key), ttlMs)
       };
 
       if (pinned) {
@@ -606,6 +737,30 @@
       renderTopGiftersRack();
     }
 
+    function pauseTopGifterTimers() {
+      const now = Date.now();
+      for (const item of topGifters) {
+        if (item.timerId) {
+          clearTimeout(item.timerId);
+          item.timerId = null;
+        }
+        if (typeof item.expiresAt === "number") {
+          item.remainingMs = Math.max(250, item.expiresAt - now);
+          item.expiresAt = null;
+        }
+      }
+    }
+
+    function resumeTopGifterTimers() {
+      const now = Date.now();
+      for (const item of topGifters) {
+        if (item.timerId) continue;
+        const ms = Math.max(250, Number(item.remainingMs) || TOP_GIFTER_TTL_MS);
+        item.expiresAt = now + ms;
+        item.timerId = setTimeout(() => removeTopGifter(item.key), ms);
+      }
+    }
+
     // -----------------------------------------------------------------------
     // 1C. RIGHT-SIDE TOP 10 LEADERBOARD + 3-MIN COUNTDOWN + TOP 3 CHIME
     // -----------------------------------------------------------------------
@@ -613,6 +768,8 @@
     let lbMasterGain = null;
     let leaderboardResetAt = Date.now() + 3 * 60 * 1000;
     let leaderboardServerOffset = 0;
+    let leaderboardPaused = false;
+    let leaderboardPausedRemainingMs = null;
 
     function ensureLbAudio() {
       try {
@@ -703,7 +860,7 @@
       if (!shoutoutCaption) return;
       applyCaptionBoxLayout();
       if (captionBoxState.editMode) {
-        showShoutoutCaption("@Fran_tardencilla", "super_big", "Los Patrones", { persist: true });
+        showShoutoutCaption("@Fran_tardencilla", "super_big", t("tier.super_big.label"), { persist: true });
         shoutoutCaption.classList.add("drag-mode");
       } else {
         shoutoutCaption.classList.remove("drag-mode", "dragging");
@@ -822,6 +979,7 @@
       if (captionBoxState.editMode && !immediate) return;
       if (immediate) {
         if (captionBoxState.editMode) return;
+        activeShoutout = null;
         shoutoutCaption.classList.remove("tier-medium", "tier-big", "tier-super_big", "exiting");
         shoutoutCaption.classList.add("hidden");
         return;
@@ -829,14 +987,21 @@
       shoutoutCaption.classList.add("exiting");
       shoutoutExitTimer = setTimeout(() => {
         if (captionBoxState.editMode) return;
+        activeShoutout = null;
         shoutoutCaption.classList.remove("tier-medium", "tier-big", "tier-super_big", "exiting");
         shoutoutCaption.classList.add("hidden");
         shoutoutExitTimer = null;
       }, 420);
     }
 
-    function showShoutoutCaption(username, category, categoryLabel, { persist = false } = {}) {
+    function showShoutoutCaption(
+      username,
+      category,
+      categoryLabel,
+      { persist = false, replay = true } = {}
+    ) {
       if (!shoutoutCaption || !shoutoutLine) return;
+      activeShoutout = { username, category };
       if (shoutoutHideTimer) {
         clearTimeout(shoutoutHideTimer);
         shoutoutHideTimer = null;
@@ -847,9 +1012,9 @@
       }
       applyCaptionBoxLayout();
 
-      const cleanHandle = String(username || "Invitado").startsWith("@")
+      const cleanHandle = String(username || t("overlay.guest")).startsWith("@")
         ? String(username).trim()
-        : `@${String(username || "Invitado").trim()}`;
+        : `@${String(username || t("overlay.guest")).trim()}`;
 
       if (shoutoutCrown) {
         shoutoutCrown.classList.toggle("hidden", category !== "super_big");
@@ -857,17 +1022,17 @@
       if (shoutoutKicker) {
         shoutoutKicker.textContent =
           category === "super_big"
-            ? "✦ ¡ATENCIÓN GENTE! ✦"
+            ? t("overlay.shoutout.kicker.super_big")
             : category === "big"
-              ? "★ ¡ATENCIÓN GENTE! ★"
-              : "¡ATENCIÓN GENTE!";
+              ? t("overlay.shoutout.kicker.big")
+              : t("overlay.shoutout.kicker.medium");
       }
 
       shoutoutLine.innerHTML = "";
       const segments = [
-        { text: "Tenemos a", cls: "" },
+        { text: t("overlay.shoutout.weHave"), cls: "" },
         { text: cleanHandle, cls: "shoutout-user" },
-        { text: "de", cls: "" },
+        { text: t("overlay.shoutout.inTier"), cls: "" },
         {
           text:
             category === "super_big"
@@ -882,26 +1047,26 @@
       segments.forEach((seg, idx) => {
         const span = document.createElement("span");
         span.className = `shoutout-word${seg.cls ? ` ${seg.cls}` : ""}`;
-        span.style.setProperty("--wdelay", `${(0.08 + idx * 0.11).toFixed(2)}s`);
+        span.style.setProperty("--wdelay", replay ? `${(0.08 + idx * 0.11).toFixed(2)}s` : "0s");
         span.textContent = seg.text;
         shoutoutLine.appendChild(span);
       });
 
-      shoutoutCaption.classList.remove("hidden", "exiting", "tier-medium", "tier-big", "tier-super_big");
-      void shoutoutCaption.offsetWidth;
-      shoutoutCaption.classList.add(`tier-${category}`);
+      if (replay) {
+        shoutoutCaption.classList.remove("hidden", "exiting", "tier-medium", "tier-big", "tier-super_big");
+        void shoutoutCaption.offsetWidth;
+        shoutoutCaption.classList.add(`tier-${category}`);
+      } else {
+        shoutoutCaption.classList.remove("hidden", "exiting");
+        shoutoutCaption.classList.add(`tier-${category}`);
+      }
     }
 
     function triggerCategoryShoutout(username, tierMeta) {
       const cat = tierMeta?.category;
       if (cat !== "medium" && cat !== "big" && cat !== "super_big") return;
 
-      const categoryNames = {
-        medium: "Los Tuanis",
-        big: "Super Tuanis",
-        super_big: "Los Patrones"
-      };
-      const label = categoryNames[cat] || tierMeta?.label || "Los Tuanis";
+      const label = t(`tier.${cat}.label`);
 
       showShoutoutCaption(username, cat, label);
 
@@ -1003,6 +1168,7 @@
 
     function applyPaperTierStyle(tierMeta) {
       if (!paperSheet) return;
+      activePaperTierMeta = tierMeta || null;
       paperSheet.classList.remove(
         "tier-viewer",
         "tier-small",
@@ -1069,14 +1235,29 @@
 
     function updateLeaderboardCountdown() {
       if (!leaderboardCountdown) return;
-      const now = Date.now() + leaderboardServerOffset;
-      const remainingSec = Math.max(0, Math.ceil((leaderboardResetAt - now) / 1000));
+      const isPaused = leaderboardPaused || state.animationPaused;
+      let remainingMs;
+      if (isPaused) {
+        if (leaderboardPausedRemainingMs === null) {
+          const now = Date.now() + leaderboardServerOffset;
+          leaderboardPausedRemainingMs = Math.max(0, leaderboardResetAt - now);
+        }
+        remainingMs = leaderboardPausedRemainingMs;
+      } else {
+        const now = Date.now() + leaderboardServerOffset;
+        remainingMs = Math.max(0, leaderboardResetAt - now);
+      }
+      const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
       const mins = Math.floor(remainingSec / 60);
       const secs = remainingSec % 60;
       leaderboardCountdown.textContent =
         `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
       if (leaderboardTimerPill) {
-        leaderboardTimerPill.classList.toggle("ending", remainingSec > 0 && remainingSec <= 15);
+        leaderboardTimerPill.classList.toggle("paused", isPaused);
+        leaderboardTimerPill.classList.toggle(
+          "ending",
+          !isPaused && remainingSec > 0 && remainingSec <= 15
+        );
       }
     }
 
@@ -1088,10 +1269,18 @@
       if (typeof payload.serverNow === "number") {
         leaderboardServerOffset = payload.serverNow - Date.now();
       }
+      if (typeof payload.paused === "boolean") {
+        leaderboardPaused = payload.paused;
+      }
+      if (typeof payload.pausedRemainingMs === "number") {
+        leaderboardPausedRemainingMs = payload.pausedRemainingMs;
+      } else if (!leaderboardPaused) {
+        leaderboardPausedRemainingMs = null;
+      }
       if (typeof payload.resetAt === "number") {
         leaderboardResetAt = payload.resetAt;
-        updateLeaderboardCountdown();
       }
+      updateLeaderboardCountdown();
 
       const entries = Array.isArray(payload.entries) ? payload.entries.slice(0, 10) : [];
       leaderboardList.innerHTML = "";
@@ -2154,7 +2343,7 @@
         state.hasActiveSheet = true;
         return;
       }
-      reportStatus("Swapping fresh sheet…", true);
+      reportStatus(t("status.swapping"), true);
       parkHandResting();
       playPaperRemoveSound();
 
@@ -2234,7 +2423,7 @@
         more.className = "gift-tally-chip";
         const moreText = document.createElement("span");
         moreText.className = "gift-tally-text";
-        moreText.textContent = `+${extraCount} más`;
+        moreText.textContent = t("overlay.moreGifts", { count: extraCount });
         more.appendChild(moreText);
         giftTallyList.appendChild(more);
       }
@@ -2627,8 +2816,8 @@
     function getPausedStatusText() {
       const count = state.queue.length;
       return count > 0
-        ? `Paused · ${count} queued (still collecting)`
-        : "Paused (still collecting)";
+        ? t("status.pausedQueued", { count })
+        : t("status.pausedEmpty");
     }
 
     async function processQueue() {
@@ -2641,7 +2830,7 @@
 
           const job = state.queue.shift();
           const tierMeta = job.tierMeta || resolveGiftTier(job);
-          reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+          reportStatus(t("status.drawing", { name: job.name, tier: tierMeta.label }), true);
 
           try {
             await swapPaperSheet();
@@ -2661,7 +2850,7 @@
               triggerCategoryShoutout(job.name, tierMeta);
             }
 
-            reportStatus(`Drawing ${job.name} (${tierMeta.label})…`, true);
+            reportStatus(t("status.drawing", { name: job.name, tier: tierMeta.label }), true);
             const img = await loadImageSafe(job.avatar);
             const { sketchCanvas, lineArtCanvas, anchors, centerAnchors } = buildProcessedSketch(
               img,
@@ -2688,10 +2877,13 @@
 
             if (tierMeta.isGift && tierMeta.holdMs > 0) {
               const holdSecs = (tierMeta.holdMs / 1000).toFixed(tierMeta.holdMs % 1000 === 0 ? 0 : 1);
-              reportStatus(`Showcasing ${job.name} (${tierMeta.label} · ${holdSecs}s)…`, false);
+              reportStatus(
+                t("status.showcasing", { name: job.name, tier: tierMeta.label, secs: holdSecs }),
+                false
+              );
               await waitPausable(tierMeta.holdMs);
             } else {
-              reportStatus(`Finished ${job.name}!`, false);
+              reportStatus(t("status.finished", { name: job.name }), false);
               const restDelayMs = Math.max(220, Math.round(950 / getQueueSpeedBoost()));
               await waitPausable(restDelayMs);
             }
@@ -2708,7 +2900,7 @@
         if (state.animationPaused) {
           reportStatus(getPausedStatusText(), false);
         } else {
-          reportStatus("Ready for TikTok Live", false);
+          reportStatus(t("status.ready"), false);
         }
       }
     }
@@ -2875,11 +3067,26 @@
       const activeAudio = getActivePhaseAudio();
       if (!state.animationPaused) {
         state.animationPaused = true;
+        leaderboardPausedRemainingMs = Math.max(
+          0,
+          leaderboardResetAt - (Date.now() + leaderboardServerOffset)
+        );
+        leaderboardPaused = true;
+        updateLeaderboardCountdown();
+        pauseTopGifterTimers();
         drawingAudio.pause();
         writingAudio.pause();
         reportStatus(getPausedStatusText(), state.isDrawing);
       } else {
         state.animationPaused = false;
+        leaderboardPaused = false;
+        if (typeof leaderboardPausedRemainingMs === "number") {
+          leaderboardResetAt =
+            Date.now() + leaderboardServerOffset + leaderboardPausedRemainingMs;
+          leaderboardPausedRemainingMs = null;
+        }
+        updateLeaderboardCountdown();
+        resumeTopGifterTimers();
         while (pauseWaiters.length > 0) {
           const wake = pauseWaiters.shift();
           try {
@@ -2894,7 +3101,7 @@
           }
         }
         reportStatus(
-          state.animationRunning ? "Resumed drawing…" : "Resuming live queue…",
+          state.animationRunning ? t("status.resumedDrawing") : t("status.resumingQueue"),
           state.isDrawing
         );
         processQueue();
@@ -2903,6 +3110,13 @@
 
     function applyConfig(cfg) {
       if (!cfg || typeof cfg !== "object") return;
+
+      if (typeof cfg.language === "string") {
+        const nextLang = i18n ? i18n.normalizeLanguage(cfg.language) : cfg.language;
+        if (nextLang !== activeLanguage) {
+          applyOverlayLanguage(nextLang);
+        }
+      }
 
       if (typeof cfg.speedMultiplier === "number") {
         state.speedMultiplier = Math.max(0.4, Math.min(3.0, cfg.speedMultiplier));
@@ -3036,6 +3250,10 @@
       applyConfig(cfg);
     });
 
+    socket.on("tiktok:status", (info) => {
+      syncTikTokQuickButton(info);
+    });
+
     socket.on("leaderboard:update", (payload) => {
       renderLeaderboard(payload);
     });
@@ -3049,7 +3267,7 @@
         case "clear-queue":
           state.queue = [];
           syncAudioSpeedAndVolume();
-          reportStatus(state.isBusy ? state.statusText : "Queue cleared", state.isBusy);
+          reportStatus(state.isBusy ? state.statusText : t("status.queueCleared"), state.isBusy);
           break;
         case "test-sound":
         case "test-drawing-sound":
@@ -3195,8 +3413,9 @@
 
     // Initial resting state
     deskPhotoBg.setAttribute("data-src", DEFAULT_DESK_BG);
+    applyOverlayLanguage(activeLanguage);
     parkHandResting();
-    reportStatus("Ready for TikTok Live", false);
+    reportStatus(t("status.ready"), false);
   }
 
   if (document.readyState === "loading") {

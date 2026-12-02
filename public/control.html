@@ -11,367 +11,527 @@
 <body>
   <header class="topbar">
     <div>
-      <div class="kicker">TIKTOK LIVE · PORTRAIT DRAWING STUDIO</div>
-      <h1>Mystic Live Scroll <span>Control Panel</span></h1>
-      <p>Connect to TikTok LIVE on demand: viewer joins draw in B&amp;W charcoal, gifts draw in color pencil.</p>
+      <div class="kicker" data-i18n="topbar.kicker">TIKTOK LIVE · PORTRAIT DRAWING STUDIO</div>
+      <h1><span data-i18n="topbar.titleMain">Mystic Live Scroll</span> <span data-i18n="topbar.titleAccent">Control Panel</span></h1>
+      <p data-i18n="topbar.subtitle">Connect to TikTok LIVE on demand: viewer joins draw in B&amp;W charcoal, gifts draw in color pencil.</p>
     </div>
     <div class="topbar-right">
       <div class="pills">
-        <span id="server-pill" class="pill disconnected">Server: connecting…</span>
+        <span id="server-pill" class="pill disconnected" data-i18n="topbar.server.connecting">Server: connecting…</span>
         <span id="tiktok-pill" class="pill disconnected">TikTok: disconnected</span>
       </div>
       <div class="header-actions">
-        <button id="open-overlay" class="ghost" type="button">Show overlay ↗</button>
-        <button id="quit-app" class="danger hidden" type="button">Quit</button>
+        <div id="language-toggle" class="lang-toggle" role="group" data-i18n-aria="topbar.language.aria" aria-label="Select language">
+          <button id="lang-btn-en" class="lang-btn active" type="button" data-lang="en" aria-pressed="true" data-i18n="topbar.language.en">EN</button>
+          <button id="lang-btn-es" class="lang-btn" type="button" data-lang="es" aria-pressed="false" data-i18n="topbar.language.es">ES</button>
+        </div>
+        <button id="open-overlay" class="ghost" type="button" data-i18n="topbar.showOverlay">Show overlay ↗</button>
+        <button id="quit-app" class="danger hidden" type="button" data-i18n="topbar.quit">Quit</button>
       </div>
     </div>
   </header>
 
-  <main class="studio-grid">
-    <!-- LEFT COLUMN: TikTok Connector + Preview/Hand Calibration + Assets -->
-    <div class="studio-col">
-      <section class="card tiktok-card">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">1 · TIKTOK LIVE</div>
-            <h2>TikTok LIVE Connector</h2>
-          </div>
-          <span id="tiktok-room" class="room-badge hidden"></span>
-        </div>
-        <p id="tiktok-message" class="status-message">TikTok connector not started. Click Connect when ready.</p>
-        <div class="tiktok-controls">
-          <label class="username-field">
-            <span>TikTok @username</span>
-            <input
-              id="tiktok-username"
-              type="text"
-              value="fran.tardencilla"
-              placeholder="@username"
-              autocomplete="off"
-              spellcheck="false"
-              maxlength="64"
-            >
-          </label>
-          <div class="tiktok-buttons">
-            <button id="tiktok-connect" class="primary" type="button">Connect</button>
-            <button id="tiktok-disconnect" class="secondary-btn" type="button" disabled>Disconnect</button>
-          </div>
-        </div>
-        <div class="euler-row" style="margin-top: 10px;">
-          <label class="username-field">
-            <span>EulerStream API key <small id="euler-badge" class="muted">(configured)</small></span>
-            <input
-              id="euler-api-key"
-              type="password"
-              placeholder="Using configured default EulerStream key"
-              autocomplete="off"
-              spellcheck="false"
-              maxlength="128"
-            >
-          </label>
-        </div>
-        <p class="note">TikTok stays disconnected on startup. Joins draw in <strong>B&amp;W</strong>; gifts draw in <strong>Color</strong>.</p>
-      </section>
+  <!-- Studio Tab Navigation Bar -->
+  <nav class="studio-tabs-bar" role="tablist" data-i18n-aria="tabs.aria" aria-label="Control panel sections">
+    <div class="studio-tabs-inner">
+      <button
+        id="tab-btn-tiktok"
+        class="studio-tab active"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="tab-panel-tiktok"
+        data-tab="tiktok"
+      >
+        <span class="tab-icon" aria-hidden="true">📡</span>
+        <span data-i18n="tabs.tiktok">TikTok &amp; Live</span>
+      </button>
 
-      <section class="card">
+      <button
+        id="tab-btn-calibration"
+        class="studio-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-panel-calibration"
+        data-tab="calibration"
+      >
+        <span class="tab-icon" aria-hidden="true">🎯</span>
+        <span data-i18n="tabs.calibration">Calibration</span>
+      </button>
+
+      <button
+        id="tab-btn-assets"
+        class="studio-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-panel-assets"
+        data-tab="assets"
+      >
+        <span class="tab-icon" aria-hidden="true">🎨</span>
+        <span data-i18n="tabs.assets">Assets &amp; Audio</span>
+      </button>
+
+      <button
+        id="tab-btn-simulator"
+        class="studio-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-panel-simulator"
+        data-tab="simulator"
+      >
+        <span class="tab-icon" aria-hidden="true">🧪</span>
+        <span data-i18n="tabs.simulator">Simulator</span>
+      </button>
+
+      <button
+        id="tab-btn-monitor"
+        class="studio-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-panel-monitor"
+        data-tab="monitor"
+      >
+        <span class="tab-icon" aria-hidden="true">📊</span>
+        <span data-i18n="tabs.monitor">Live Data &amp; Feed</span>
+        <span id="tab-queue-pill" class="tab-pill hidden">0</span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="studio-workspace">
+    <!-- =====================================================================
+         TAB 1: TIKTOK & LIVE (TikTok LIVE Connector)
+         ===================================================================== -->
+    <section id="tab-panel-tiktok" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-tiktok" data-tab-panel="tiktok">
+      <div class="panel-grid single-col">
+        <!-- Subcategory 1A: TikTok LIVE Connector -->
+        <section class="card tiktok-card">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow" data-i18n="s1.eyebrow">1 · TIKTOK LIVE</div>
+              <h2 data-i18n="s1.title">TikTok LIVE Connector</h2>
+            </div>
+            <span id="tiktok-room" class="room-badge hidden"></span>
+          </div>
+          <p id="tiktok-message" class="status-message" data-i18n="s1.defaultDisconnected">TikTok connector not started. Click Connect when ready.</p>
+          <div class="tiktok-controls">
+            <label class="username-field">
+              <span data-i18n="s1.usernameLabel">TikTok @username</span>
+              <input
+                id="tiktok-username"
+                type="text"
+                value="fran.tardencilla"
+                placeholder="@username"
+                data-i18n-placeholder="s1.usernamePlaceholder"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="64"
+              >
+            </label>
+            <div class="tiktok-buttons">
+              <button id="tiktok-connect" class="primary" type="button" data-i18n="s1.connect">Connect</button>
+              <button id="tiktok-disconnect" class="secondary-btn" type="button" disabled data-i18n="s1.disconnect">Disconnect</button>
+            </div>
+          </div>
+          <div class="euler-row" style="margin-top: 10px;">
+            <label class="username-field">
+              <span><span data-i18n="s1.eulerLabel">EulerStream API key</span> <small id="euler-badge" class="muted" data-i18n="s1.eulerConfigured">(configured)</small></span>
+              <input
+                id="euler-api-key"
+                type="password"
+                placeholder="Using configured default EulerStream key"
+                data-i18n-placeholder="s1.eulerPlaceholder"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="128"
+              >
+            </label>
+          </div>
+          <p class="note" data-i18n-html="s1.noteHtml">TikTok stays disconnected on startup. Joins draw in <strong>B&amp;W</strong>; gifts draw in <strong>Color</strong>.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 2: CALIBRATION (Drawing Hand, Speed & Volume, Signature Hand & Caption)
+         ===================================================================== -->
+    <section id="tab-panel-calibration" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-calibration" data-tab-panel="calibration" hidden>
+      <div class="panel-grid two-col">
+        <!-- Subcategory 2A: Hand Positioning, Speed & Volume -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="sub.cal.handsEyebrow">HAND POSITIONING</div>
+          <h2 data-i18n="sub.cal.handsTitle">Drawing &amp; Signature Hand</h2>
+
+          <div class="speed-sound-bar">
+            <div class="speed-field">
+              <label>
+                <span class="range-head">
+                  <span data-i18n="s2.drawingSpeed">Drawing Speed (auto-boosts on busy queue)</span>
+                  <strong id="speed-value-label">0.65x</strong>
+                </span>
+                <input id="speed-slider" type="range" min="0.4" max="3.0" step="0.05" value="0.65">
+              </label>
+              <label style="margin-top: 8px;">
+                <span class="range-head">
+                  <span data-i18n="s2.soundVolume">Sound Volume</span>
+                  <strong id="volume-value-label">65%</strong>
+                </span>
+                <input id="volume-slider" type="range" min="0" max="100" step="5" value="65">
+              </label>
+            </div>
+            <button id="sound-toggle-btn" class="secondary-btn" type="button" data-i18n="s2.asmrOn">ASMR: On</button>
+          </div>
+
+          <div class="calibration-box">
+            <div class="calibration-head">
+              <span data-i18n="cal.drawTitle">Drawing hand position</span>
+              <button id="reset-pos-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <div class="range-grid">
+              <label>
+                <span class="range-head"><span data-i18n="cal.moveX">Move X</span><strong><span id="hx-v">61</span>px</strong></span>
+                <input id="hx" type="range" min="-250" max="250" value="61">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.moveY">Move Y</span><strong><span id="hy-v">20</span>px</strong></span>
+                <input id="hy" type="range" min="-250" max="250" value="20">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.size">Size</span><strong><span id="hs-v">109</span>%</strong></span>
+                <input id="hs" type="range" min="40" max="160" value="109">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.rotate">Rotate</span><strong><span id="hr-v">7</span>°</strong></span>
+                <input id="hr" type="range" min="-60" max="60" value="7">
+              </label>
+            </div>
+            <p class="sub-note" data-i18n="cal.drawNote">Affects the hand only while drawing the portrait.</p>
+          </div>
+
+          <div class="calibration-box accent">
+            <div class="calibration-head">
+              <span data-i18n="cal.nameTitle">Writing name hand position</span>
+              <button id="reset-name-pos-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <div class="range-grid">
+              <label>
+                <span class="range-head"><span data-i18n="cal.nameX">Name X</span><strong><span id="nhx-v">10</span>px</strong></span>
+                <input id="nhx" type="range" min="-250" max="250" value="10">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.nameY">Name Y</span><strong><span id="nhy-v">11</span>px</strong></span>
+                <input id="nhy" type="range" min="-250" max="250" value="11">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.nameSize">Name size</span><strong><span id="nhs-v">109</span>%</strong></span>
+                <input id="nhs" type="range" min="40" max="160" value="109">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.nameRotate">Name rotate</span><strong><span id="nhr-v">7</span>°</strong></span>
+                <input id="nhr" type="range" min="-60" max="60" value="7">
+              </label>
+            </div>
+            <p class="sub-note" data-i18n="cal.nameNote">Affects the hand only while writing the username. Saved independently.</p>
+          </div>
+        </section>
+
+        <!-- Subcategory 2B: Shout-Out Caption Box -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="sub.cal.captionEyebrow">BANNER OVERLAY</div>
+          <h2 data-i18n="sub.cal.captionTitle">Shout-Out Caption Box</h2>
+
+          <div class="calibration-box">
+            <div class="calibration-head">
+              <span data-i18n="cal.captionTitle">Shout-Out Caption Box (Drag &amp; Position)</span>
+              <div style="display:flex;gap:6px;">
+                <button id="caption-drag-toggle-btn" class="mini-btn" type="button" data-i18n="cal.dragOff">Drag Mode: Off</button>
+                <button id="reset-caption-box-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+              </div>
+            </div>
+            <div class="sliders">
+              <label>
+                <span class="range-head"><span data-i18n="cal.captionX">Caption X</span><strong><span id="capx-v">35</span>%</strong></span>
+                <input id="capx" type="range" min="0" max="95" step="0.5" value="35.2">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.captionY">Caption Y</span><strong><span id="capy-v">82</span>%</strong></span>
+                <input id="capy" type="range" min="0" max="95" step="0.5" value="81.6">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.captionWidth">Caption width</span><strong><span id="capw-v">63</span>%</strong></span>
+                <input id="capw" type="range" min="28" max="96" step="1" value="63">
+              </label>
+              <label>
+                <span class="range-head"><span data-i18n="cal.captionScale">Caption scale</span><strong><span id="caps-v">100</span>%</strong></span>
+                <input id="caps" type="range" min="60" max="160" step="2" value="100">
+              </label>
+            </div>
+            <p class="sub-note" data-i18n-html="cal.captionNoteHtml">Turn on <strong>Drag Mode</strong> to preview and drag the caption box directly on the 9:16 Overlay window.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 3: ASSETS & AUDIO (Workspace Visuals + ASMR Audio Tracks)
+         ===================================================================== -->
+    <section id="tab-panel-assets" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-assets" data-tab-panel="assets" hidden>
+      <div class="panel-grid two-col">
+        <!-- Subcategory 3A: Workspace Visuals -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="sub.assets.visualsEyebrow">WORKSPACE VISUALS</div>
+          <h2 data-i18n="sub.assets.visualsTitle">Background &amp; Artist Hand</h2>
+
+          <div class="asset-box">
+            <div class="asset-row">
+              <label class="file-btn">
+                <span data-i18n="assets.changeBg">Change background image</span>
+                <input id="background-upload" type="file" accept="image/*" class="hidden">
+              </label>
+              <button id="reset-background-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <p id="background-status" class="sub-note" data-i18n="assets.bgDefault">Using the default workspace background.</p>
+
+            <div class="asset-row" style="margin-top: 14px;">
+              <label class="file-btn">
+                <span data-i18n="assets.customHand">Custom Hand PNG (Auto-Key)</span>
+                <input id="custom-hand-upload" type="file" accept="image/*" class="hidden">
+              </label>
+              <button id="reset-hand-btn" class="mini-btn hidden" type="button" data-i18n="assets.defaultHand">Default Hand</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Subcategory 3B: ASMR Audio Tracks -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="sub.assets.audioEyebrow">ASMR AUDIO TRACKS</div>
+          <h2 data-i18n="sub.assets.audioTitle">Pencil, Writing &amp; Paper Sounds</h2>
+
+          <div class="asset-box">
+            <div class="asset-row">
+              <label class="file-btn">
+                <span data-i18n="assets.replaceDrawAudio">Replace drawing sound</span>
+                <input id="audio-upload" type="file" accept="audio/*" class="hidden">
+              </label>
+              <button id="test-sound-btn" class="mini-btn" type="button" data-i18n="assets.test">Test</button>
+              <button id="reset-audio-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <p id="audio-status" class="sub-note" data-i18n="assets.audioDefault">Using the default drawing pencil sound.</p>
+
+            <div class="asset-row" style="margin-top: 14px;">
+              <label class="file-btn">
+                <span data-i18n="assets.replaceWriteAudio">Replace writing name sound</span>
+                <input id="writing-audio-upload" type="file" accept="audio/*" class="hidden">
+              </label>
+              <button id="test-writing-sound-btn" class="mini-btn" type="button" data-i18n="assets.test">Test</button>
+              <button id="reset-writing-audio-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <p id="writing-audio-status" class="sub-note" data-i18n="assets.writeAudioDefault">Using the default writing name sound.</p>
+
+            <div class="asset-row" style="margin-top: 14px;">
+              <label class="file-btn">
+                <span data-i18n="assets.replacePaperAudio">Replace paper remove sound</span>
+                <input id="paper-audio-upload" type="file" accept="audio/*" class="hidden">
+              </label>
+              <button id="test-paper-sound-btn" class="mini-btn" type="button" data-i18n="assets.test">Test</button>
+              <button id="reset-paper-audio-btn" class="mini-btn" type="button" data-i18n="cal.reset">Reset</button>
+            </div>
+            <p id="paper-audio-status" class="sub-note" data-i18n="assets.paperAudioDefault">Using the default paper remove sound.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 4: SIMULATOR (Grouped into 4 clear subcategories)
+         ===================================================================== -->
+    <section id="tab-panel-simulator" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-simulator" data-tab-panel="simulator" hidden>
+      <div class="panel-grid two-col">
+        <!-- Subcategory 4A: Single Portrait & Tier Tester -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="sub.sim.portraitEyebrow">PORTRAIT &amp; TIER</div>
+          <h2 data-i18n="sub.sim.portraitTitle">Single Portrait Tester</h2>
+
+          <div class="field-label" data-i18n="s3.selectSample">Select Sample Viewer or Upload Photo</div>
+          <div id="sample-grid" class="sample-grid"></div>
+
+          <div class="upload-url-row">
+            <label class="file-btn">
+              <span data-i18n="s3.uploadPhoto">Upload Photo</span>
+              <input id="file-upload" type="file" accept="image/*" class="hidden">
+            </label>
+            <input id="avatar-url-input" type="text" placeholder="Or paste image URL…" data-i18n-placeholder="s3.avatarUrlPlaceholder" maxlength="512">
+          </div>
+
+          <div class="grid" style="margin-top: 12px;">
+            <label>
+              <span data-i18n="s3.viewerUsername">Viewer @Username</span>
+              <input id="username-input" type="text" value="@Fran_tardencilla" maxlength="32">
+            </label>
+            <label>
+              <span data-i18n="s3.giftCategory">Gift Category / Tier</span>
+              <select id="tier-category-select">
+                <option value="viewer" data-i18n="s3.tierOpt.viewer">Viewer · 0 Coins (B&amp;W)</option>
+                <option value="small" data-i18n="s3.tierOpt.small">Supporters · 1–19 Coins (Sepia + Soft Color)</option>
+                <option value="medium" selected data-i18n="s3.tierOpt.medium">VIPs · 20–99 Coins (Vibrant + Heart)</option>
+                <option value="big" data-i18n="s3.tierOpt.big">Super VIPs · 100–499 Coins (Gold Foil + 6s)</option>
+                <option value="super_big" data-i18n="s3.tierOpt.super_big">Legends · 500+ Coins (Crown + Shimmer)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="sim-actions">
+            <button id="draw-now-btn" class="primary full" type="button" data-i18n="s3.drawNow">Draw Portrait &amp; Swap Paper</button>
+          </div>
+        </section>
+
+        <div class="studio-col">
+          <!-- Subcategory 4B: Gift & Stacking Simulator -->
+          <section class="card">
+            <div class="section-head">
+              <div>
+                <div class="eyebrow" data-i18n="sub.sim.giftsEyebrow">GIFTS &amp; STACKING</div>
+                <h2 data-i18n="sub.sim.giftsTitle">Gift &amp; Combo Simulator</h2>
+              </div>
+              <span id="sim-gift-preview" class="muted" style="font-size:0.75rem;text-align:right;">8 × Rose = 8 coins → Supporters</span>
+            </div>
+
+            <div class="sim-actions" style="margin-top: 4px;">
+              <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+                <select id="sim-gift-select" style="flex:1.6;">
+                  <option value="rose" data-i18n="s3.gift.rose">🌹 Rose (1 coin)</option>
+                  <option value="finger_heart" data-i18n="s3.gift.finger_heart">🫰 Finger Heart (5 coins)</option>
+                  <option value="perfume" data-i18n="s3.gift.perfume">💐 Perfume (20 coins)</option>
+                  <option value="doughnut" data-i18n="s3.gift.doughnut">🍩 Doughnut (30 coins)</option>
+                  <option value="paper_crane" data-i18n="s3.gift.paper_crane">🦢 Paper Crane (99 coins)</option>
+                  <option value="hand_hearts" data-i18n="s3.gift.hand_hearts">🫶 Hand Hearts (100 coins)</option>
+                  <option value="sunglasses" data-i18n="s3.gift.sunglasses">🕶️ Sunglasses (199 coins)</option>
+                  <option value="corgi" data-i18n="s3.gift.corgi">🐶 Corgi (299 coins)</option>
+                  <option value="money_gun" data-i18n="s3.gift.money_gun">💵 Money Gun (500 coins)</option>
+                  <option value="galaxy" data-i18n="s3.gift.galaxy">🌌 Galaxy (1,000 coins)</option>
+                </select>
+                <input id="sim-gift-qty" type="number" min="1" max="999" value="8" style="width:74px;text-align:center;" title="Quantity sent" data-i18n-title="s3.giftQtyTitle">
+                <button id="sim-send-gift-btn" class="primary" type="button" style="flex:1;" data-i18n="s3.sendGift">Send Gift</button>
+              </div>
+              <button id="sim-stack-test-btn" class="secondary-btn full" type="button" data-i18n="s3.stackTestBtn">Test Stacked Gifts (Rose ×8 + Doughnut ×7 → Super VIPs)</button>
+            </div>
+          </section>
+
+          <!-- Subcategory 4C: Queue & Ranking Engagement -->
+          <section class="card">
+            <div class="eyebrow" data-i18n="sub.sim.queueEyebrow">QUEUE &amp; RANKING</div>
+            <h2 data-i18n="sub.sim.queueTitle">Live Queue &amp; Engagement</h2>
+
+            <div class="sim-actions" style="margin-top: 4px;">
+              <button id="simulate-burst-btn" class="secondary-btn full" type="button" data-i18n="s3.simBurst">Simulate Live Queue (Viewer + Supporters + Super VIPs)</button>
+              <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+                <select id="simulate-five-type" style="flex:1;">
+                  <option value="all_tiers" data-i18n="s3.simFive.all_tiers">All 5 Tiers (Viewer → Legends)</option>
+                  <option value="viewer" data-i18n="s3.simFive.viewer">5 Viewers · B&amp;W (0)</option>
+                  <option value="small" data-i18n="s3.simFive.small">5 Supporters (1–19)</option>
+                  <option value="medium" data-i18n="s3.simFive.medium">5 VIPs (20–99)</option>
+                  <option value="big" data-i18n="s3.simFive.big">5 Super VIPs (100–499)</option>
+                  <option value="super_big" data-i18n="s3.simFive.super_big">5 Legends (500+)</option>
+                </select>
+                <button id="simulate-five-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.addFive">Add 5 People</button>
+              </div>
+              <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+                <button id="simulate-like-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.simLikes">+15 Likes (+30)</button>
+                <button id="simulate-chat-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.simChat">Comment (+15)</button>
+                <button id="simulate-share-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.simShare">Share (+50)</button>
+              </div>
+              <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+                <button id="end-round-award-btn" class="primary" type="button" style="flex:1.4;" data-i18n="s3.endRound">End Round &amp; Award Top 3 (Super / VIPs / Supporters)</button>
+                <button id="test-top3-sound-btn" class="ghost" type="button" data-i18n="s3.top3Sound">Top 3 Sound</button>
+                <button id="reset-leaderboard-btn" class="ghost" type="button" data-i18n="s3.clearTop10">Clear Top 10</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Subcategory 4D: Country Flag Bubbles -->
+          <section class="card">
+            <div class="section-head">
+              <div>
+                <div class="eyebrow" data-i18n="sub.sim.countryEyebrow">CHAT INTERACTION</div>
+                <h2 data-i18n="sub.sim.countryTitle">Country Flag Bubbles</h2>
+              </div>
+              <button id="flag-bubbles-toggle-btn" class="mini-btn" type="button" data-i18n="s3.flagBubblesOn">Flag Bubbles: On</button>
+            </div>
+            <div class="sim-actions" style="margin-top: 4px;">
+              <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
+                <input id="sim-country-comment" type="text" value="Saludos desde Nicaragua!" placeholder="Type any sentence(s) — separate multiple with ;" data-i18n-placeholder="s3.countryPlaceholder" maxlength="280" style="flex:1.8;">
+                <button id="sim-country-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.testCountry">Test Country</button>
+              </div>
+              <button id="sim-country-burst-btn" class="secondary-btn full" type="button" data-i18n="s3.testCountryBurst">Test 5 Countries Burst (NI, MX, CO, US, ES)</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 5: LIVE DATA & FEED (Queue/Pause Controls + Joins/Gifters + Event Feed)
+         ===================================================================== -->
+    <section id="tab-panel-monitor" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-monitor" data-tab-panel="monitor" hidden>
+      <!-- Subcategory 5A: Live Queue & Playback Controls -->
+      <section class="card" style="margin-bottom: 18px;">
         <div class="section-head">
           <div>
-            <div class="eyebrow">2 · LIVE PREVIEW &amp; HAND CALIBRATION</div>
-            <h2>Drawing Controls</h2>
+            <div class="eyebrow" data-i18n="sub.tiktok.playbackEyebrow">LIVE PLAYBACK</div>
+            <h2 data-i18n="s2.title">Drawing Controls</h2>
           </div>
           <span id="queue-badge" class="queue-badge">Queue: 0</span>
         </div>
 
-        <div class="preview-status-bar">
+        <div class="preview-status-bar" style="margin-bottom: 0;">
           <span class="status-inline">
             <i id="overlay-status-dot" class="dot ready"></i>
-            <span id="overlay-status-label">Ready for TikTok Live</span>
+            <span id="overlay-status-label" data-i18n="status.ready">Ready for TikTok Live</span>
           </span>
           <div class="inline-buttons">
-            <button id="pause-animation-btn" class="secondary-btn" type="button">Pause live</button>
-            <button id="clear-queue-btn" class="ghost" type="button">Clear queue</button>
-          </div>
-        </div>
-
-        <div class="speed-sound-bar">
-          <div class="speed-field">
-            <label>
-              <span class="range-head">
-                <span>Drawing Speed (auto-boosts on busy queue)</span>
-                <strong id="speed-value-label">0.65x</strong>
-              </span>
-              <input id="speed-slider" type="range" min="0.4" max="3.0" step="0.05" value="0.65">
-            </label>
-            <label style="margin-top: 8px;">
-              <span class="range-head">
-                <span>Sound Volume</span>
-                <strong id="volume-value-label">65%</strong>
-              </span>
-              <input id="volume-slider" type="range" min="0" max="100" step="5" value="65">
-            </label>
-          </div>
-          <button id="sound-toggle-btn" class="secondary-btn" type="button">ASMR: On</button>
-        </div>
-
-        <div class="calibration-box">
-          <div class="calibration-head">
-            <span>Drawing hand position</span>
-            <button id="reset-pos-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <div class="range-grid">
-            <label>
-              <span class="range-head"><span>Move X</span><strong><span id="hx-v">61</span>px</strong></span>
-              <input id="hx" type="range" min="-250" max="250" value="61">
-            </label>
-            <label>
-              <span class="range-head"><span>Move Y</span><strong><span id="hy-v">20</span>px</strong></span>
-              <input id="hy" type="range" min="-250" max="250" value="20">
-            </label>
-            <label>
-              <span class="range-head"><span>Size</span><strong><span id="hs-v">109</span>%</strong></span>
-              <input id="hs" type="range" min="40" max="160" value="109">
-            </label>
-            <label>
-              <span class="range-head"><span>Rotate</span><strong><span id="hr-v">7</span>°</strong></span>
-              <input id="hr" type="range" min="-60" max="60" value="7">
-            </label>
-          </div>
-          <p class="sub-note">Affects the hand only while drawing the portrait.</p>
-        </div>
-
-        <div class="calibration-box accent">
-          <div class="calibration-head">
-            <span>Writing name hand position</span>
-            <button id="reset-name-pos-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <div class="range-grid">
-            <label>
-              <span class="range-head"><span>Name X</span><strong><span id="nhx-v">10</span>px</strong></span>
-              <input id="nhx" type="range" min="-250" max="250" value="10">
-            </label>
-            <label>
-              <span class="range-head"><span>Name Y</span><strong><span id="nhy-v">11</span>px</strong></span>
-              <input id="nhy" type="range" min="-250" max="250" value="11">
-            </label>
-            <label>
-              <span class="range-head"><span>Name size</span><strong><span id="nhs-v">109</span>%</strong></span>
-              <input id="nhs" type="range" min="40" max="160" value="109">
-            </label>
-            <label>
-              <span class="range-head"><span>Name rotate</span><strong><span id="nhr-v">7</span>°</strong></span>
-              <input id="nhr" type="range" min="-60" max="60" value="7">
-            </label>
-          </div>
-          <p class="sub-note">Affects the hand only while writing the username. Saved independently.</p>
-        </div>
-
-        <div class="calibration-box">
-          <div class="calibration-head">
-            <span>Shout-Out Caption Box (Drag &amp; Position)</span>
-            <div style="display:flex;gap:6px;">
-              <button id="caption-drag-toggle-btn" class="mini-btn" type="button">Drag Mode: Off</button>
-              <button id="reset-caption-box-btn" class="mini-btn" type="button">Reset</button>
-            </div>
-          </div>
-          <div class="sliders">
-            <label>
-              <span class="range-head"><span>Caption X</span><strong><span id="capx-v">35</span>%</strong></span>
-              <input id="capx" type="range" min="0" max="95" step="0.5" value="35.2">
-            </label>
-            <label>
-              <span class="range-head"><span>Caption Y</span><strong><span id="capy-v">82</span>%</strong></span>
-              <input id="capy" type="range" min="0" max="95" step="0.5" value="81.6">
-            </label>
-            <label>
-              <span class="range-head"><span>Caption width</span><strong><span id="capw-v">63</span>%</strong></span>
-              <input id="capw" type="range" min="28" max="96" step="1" value="63">
-            </label>
-            <label>
-              <span class="range-head"><span>Caption scale</span><strong><span id="caps-v">100</span>%</strong></span>
-              <input id="caps" type="range" min="60" max="160" step="2" value="100">
-            </label>
-          </div>
-          <p class="sub-note">Turn on <strong>Drag Mode</strong> to preview and drag the caption box directly on the 9:16 Overlay window.</p>
-        </div>
-
-        <div class="asset-box">
-          <div class="calibration-head"><span>Workspace background, custom hand &amp; pencil sound</span></div>
-          <div class="asset-row">
-            <label class="file-btn">
-              <span>Change background image</span>
-              <input id="background-upload" type="file" accept="image/*" class="hidden">
-            </label>
-            <button id="reset-background-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <p id="background-status" class="sub-note">Using the default workspace background.</p>
-
-          <div class="asset-row" style="margin-top: 10px;">
-            <label class="file-btn">
-              <span>Custom Hand PNG (Auto-Key)</span>
-              <input id="custom-hand-upload" type="file" accept="image/*" class="hidden">
-            </label>
-            <button id="reset-hand-btn" class="mini-btn hidden" type="button">Default Hand</button>
-          </div>
-
-          <div class="asset-row" style="margin-top: 10px;">
-            <label class="file-btn">
-              <span>Replace drawing sound</span>
-              <input id="audio-upload" type="file" accept="audio/*" class="hidden">
-            </label>
-            <button id="test-sound-btn" class="mini-btn" type="button">Test</button>
-            <button id="reset-audio-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <p id="audio-status" class="sub-note">Using the default drawing pencil sound.</p>
-
-          <div class="asset-row" style="margin-top: 10px;">
-            <label class="file-btn">
-              <span>Replace writing name sound</span>
-              <input id="writing-audio-upload" type="file" accept="audio/*" class="hidden">
-            </label>
-            <button id="test-writing-sound-btn" class="mini-btn" type="button">Test</button>
-            <button id="reset-writing-audio-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <p id="writing-audio-status" class="sub-note">Using the default writing name sound.</p>
-
-          <div class="asset-row" style="margin-top: 10px;">
-            <label class="file-btn">
-              <span>Replace paper remove sound</span>
-              <input id="paper-audio-upload" type="file" accept="audio/*" class="hidden">
-            </label>
-            <button id="test-paper-sound-btn" class="mini-btn" type="button">Test</button>
-            <button id="reset-paper-audio-btn" class="mini-btn" type="button">Reset</button>
-          </div>
-          <p id="paper-audio-status" class="sub-note">Using the default paper remove sound.</p>
-        </div>
-      </section>
-    </div>
-
-    <!-- RIGHT COLUMN: Studio Portrait Simulator + Live Data + Event Monitor -->
-    <div class="studio-col">
-      <section class="card">
-        <div class="eyebrow">3 · STUDIO SIMULATOR</div>
-        <h2>Test Portraits &amp; Live Queue</h2>
-
-        <div class="field-label">Select Sample Viewer or Upload Photo</div>
-        <div id="sample-grid" class="sample-grid"></div>
-
-        <div class="upload-url-row">
-          <label class="file-btn">
-            <span>Upload Photo</span>
-            <input id="file-upload" type="file" accept="image/*" class="hidden">
-          </label>
-          <input id="avatar-url-input" type="text" placeholder="Or paste image URL…" maxlength="512">
-        </div>
-
-        <div class="grid" style="margin-top: 12px;">
-          <label>
-            <span>Viewer @Username</span>
-            <input id="username-input" type="text" value="@Fran_tardencilla" maxlength="32">
-          </label>
-          <label>
-            <span>Gift Category / Tier</span>
-            <select id="tier-category-select">
-              <option value="viewer">Viewer · 0 Coins (B&amp;W)</option>
-              <option value="small">Broderes · 1–19 Coins (Sepia + Soft Color)</option>
-              <option value="medium" selected>Los Tuanis · 20–99 Coins (Vibrant + Heart)</option>
-              <option value="big">Super Tuanis · 100–499 Coins (Gold Foil + 6s)</option>
-              <option value="super_big">Los Patrones · 500+ Coins (Crown + Shimmer)</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="sim-actions">
-          <button id="draw-now-btn" class="primary full" type="button">Draw Portrait &amp; Swap Paper</button>
-
-          <div class="gift-tester-box" style="width:100%;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#fcd34d;">Gift &amp; Stacking Tester</span>
-              <span id="sim-gift-preview" class="muted" style="font-size:0.75rem;">8 × Rose = 8 coins → Broderes</span>
-            </div>
-            <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-              <select id="sim-gift-select" style="flex:1.6;">
-                <option value="rose">🌹 Rose (1 coin)</option>
-                <option value="finger_heart">🫰 Finger Heart (5 coins)</option>
-                <option value="perfume">💐 Perfume (20 coins)</option>
-                <option value="doughnut">🍩 Doughnut (30 coins)</option>
-                <option value="paper_crane">🦢 Paper Crane (99 coins)</option>
-                <option value="hand_hearts">🫶 Hand Hearts (100 coins)</option>
-                <option value="sunglasses">🕶️ Sunglasses (199 coins)</option>
-                <option value="corgi">🐶 Corgi (299 coins)</option>
-                <option value="money_gun">💵 Money Gun (500 coins)</option>
-                <option value="galaxy">🌌 Galaxy (1,000 coins)</option>
-              </select>
-              <input id="sim-gift-qty" type="number" min="1" max="999" value="8" style="width:74px;text-align:center;" title="Quantity sent">
-              <button id="sim-send-gift-btn" class="primary" type="button" style="flex:1;">Send Gift</button>
-            </div>
-            <button id="sim-stack-test-btn" class="secondary-btn full" type="button">Test Stacked Gifts (Rose ×8 + Doughnut ×7 → Super Tuanis)</button>
-          </div>
-
-          <div class="gift-tester-box" style="width:100%;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#7dd3fc;">Country Flag Bubbles</span>
-              <button id="flag-bubbles-toggle-btn" class="mini-btn" type="button">Flag Bubbles: On</button>
-            </div>
-            <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-              <input id="sim-country-comment" type="text" value="Saludos desde Nicaragua!" placeholder="Type any sentence(s) — separate multiple with ;" maxlength="280" style="flex:1.8;">
-              <button id="sim-country-btn" class="secondary-btn" type="button" style="flex:1;">Test Country</button>
-            </div>
-            <button id="sim-country-burst-btn" class="secondary-btn full" type="button">Test 5 Countries Burst (NI, MX, CO, US, ES)</button>
-          </div>
-
-          <button id="simulate-burst-btn" class="secondary-btn full" type="button">Simulate Live Queue (Viewer + Broderes + Super Tuanis)</button>
-          <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-            <select id="simulate-five-type" style="flex:1;">
-              <option value="all_tiers">All 5 Tiers (Viewer → Los Patrones)</option>
-              <option value="viewer">5 Viewers · B&amp;W (0)</option>
-              <option value="small">5 Broderes (1–19)</option>
-              <option value="medium">5 Los Tuanis (20–99)</option>
-              <option value="big">5 Super Tuanis (100–499)</option>
-              <option value="super_big">5 Los Patrones (500+)</option>
-            </select>
-            <button id="simulate-five-btn" class="secondary-btn" type="button" style="flex:1;">Add 5 People</button>
-          </div>
-          <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-            <button id="simulate-like-btn" class="secondary-btn" type="button" style="flex:1;">+15 Likes (+30)</button>
-            <button id="simulate-chat-btn" class="secondary-btn" type="button" style="flex:1;">Comment (+15)</button>
-            <button id="simulate-share-btn" class="secondary-btn" type="button" style="flex:1;">Share (+50)</button>
-          </div>
-          <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-            <button id="end-round-award-btn" class="primary" type="button" style="flex:1.4;">End Round &amp; Award Top 3 (Super / Tuanis / Broderes)</button>
-            <button id="test-top3-sound-btn" class="ghost" type="button">Top 3 Sound</button>
-            <button id="reset-leaderboard-btn" class="ghost" type="button">Clear Top 10</button>
+            <button id="pause-animation-btn" class="secondary-btn" type="button" data-i18n="s2.pauseLive">Pause live</button>
+            <button id="clear-queue-btn" class="ghost" type="button" data-i18n="s2.clearQueue">Clear queue</button>
           </div>
         </div>
       </section>
 
-      <section class="card">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">4 · LIVE DATA</div>
-            <h2>Joins &amp; Gifters</h2>
+      <div class="panel-grid two-col">
+        <!-- Subcategory 5B: Live Data -->
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow" data-i18n="s4.eyebrow">4 · LIVE DATA</div>
+              <h2 data-i18n="s4.title">Joins &amp; Gifters</h2>
+            </div>
+            <button id="reset" class="danger mini-btn" type="button" data-i18n="s4.resetData">Reset data</button>
           </div>
-          <button id="reset" class="danger mini-btn" type="button">Reset data</button>
-        </div>
-        <div class="stats">
-          <div><strong id="viewer-count">0</strong><span>viewers seen</span></div>
-          <div><strong id="join-count">0</strong><span>recent joins</span></div>
-          <div><strong id="gifter-count">0</strong><span>gifters</span></div>
-        </div>
-        <h3>Recent Joins (B&amp;W)</h3>
-        <div id="join-table" class="table empty">No joins yet.</div>
-        <h3>Top Gifters (Color)</h3>
-        <div id="gifter-table" class="table empty">No gifts yet.</div>
-      </section>
+          <div class="stats">
+            <div><strong id="viewer-count">0</strong><span data-i18n="s4.viewersSeen">viewers seen</span></div>
+            <div><strong id="join-count">0</strong><span data-i18n="s4.recentJoins">recent joins</span></div>
+            <div><strong id="gifter-count">0</strong><span data-i18n="s4.gifters">gifters</span></div>
+          </div>
+          <h3 data-i18n="s4.recentJoinsTitle">Recent Joins (B&amp;W)</h3>
+          <div id="join-table" class="table empty" data-i18n="s4.noJoins">No joins yet.</div>
+          <h3 data-i18n="s4.topGiftersTitle">Top Gifters (Color)</h3>
+          <div id="gifter-table" class="table empty" data-i18n="s4.noGifts">No gifts yet.</div>
+        </section>
 
-      <section class="card">
-        <div class="eyebrow">5 · EVENT MONITOR</div>
-        <h2>Live Event Feed</h2>
-        <div id="event-feed" class="event-feed empty">No events yet.</div>
-      </section>
-    </div>
+        <!-- Subcategory 5B: Event Monitor -->
+        <section class="card">
+          <div class="eyebrow" data-i18n="s5.eyebrow">5 · EVENT MONITOR</div>
+          <h2 data-i18n="s5.title">Live Event Feed</h2>
+          <div id="event-feed" class="event-feed empty" data-i18n="s5.noEvents">No events yet.</div>
+        </section>
+      </div>
+    </section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="i18n.js"></script>
   <script src="control.js"></script>
 </body>
 </html>

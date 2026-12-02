@@ -980,6 +980,18 @@ html, body {
   animation: lbTimerPulse 1s ease-in-out infinite;
 }
 
+.lb-timer-pill.paused {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(203, 213, 225, 0.35);
+  color: #cbd5e1;
+  animation: none;
+}
+
+.lb-timer-pill.paused .lb-timer-dot {
+  background: #94a3b8;
+  box-shadow: none;
+}
+
 @keyframes lbTimerPulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
@@ -1206,7 +1218,7 @@ li.top3 .lb-pts {
 }
 
 #shoutout-caption.drag-mode::after {
-  content: "✥ Drag to position";
+  content: attr(data-drag-hint);
   position: absolute;
   top: -22px;
   left: 50%;
@@ -1721,9 +1733,9 @@ li.top3 .lb-pts {
 }
 
 /* -------------------------------------------------------------------------
-   Layer 7: Subtle Lower-Left Battle Mode Toggle
+   Layer 7: Subtle Lower-Left Quick Controls (Battle, Pause, TikTok Connect)
    ------------------------------------------------------------------------- */
-#battle-mode-toggle {
+#overlay-quick-controls {
   position: absolute;
   left: 10px;
   bottom: 10px;
@@ -1731,11 +1743,18 @@ li.top3 .lb-pts {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px 5px 9px;
+  pointer-events: auto;
+}
+
+.overlay-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
   border-radius: 999px;
   border: 1px solid rgba(255, 248, 235, 0.16);
   background: rgba(16, 11, 8, 0.48);
-  color: rgba(254, 243, 199, 0.72);
+  color: rgba(254, 243, 199, 0.74);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 10px;
   font-weight: 700;
@@ -1747,19 +1766,80 @@ li.top3 .lb-pts {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, transform 0.16s ease;
+  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, transform 0.16s ease, color 0.22s ease;
 }
 
-#battle-mode-toggle:hover,
-#battle-mode-toggle:focus-visible {
+#overlay-quick-controls:hover .overlay-quick-btn,
+.overlay-quick-btn:focus-visible {
   opacity: 0.94;
-  border-color: rgba(251, 191, 36, 0.55);
+  border-color: rgba(251, 191, 36, 0.48);
   background: rgba(20, 13, 9, 0.82);
   outline: none;
 }
 
-#battle-mode-toggle:active {
+.overlay-quick-btn:active {
   transform: scale(0.96);
+}
+
+#battle-mode-toggle {
+  padding: 5px 8px 5px 9px;
+  gap: 6px;
+}
+
+.quick-btn-icon {
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+#overlay-pause-toggle[aria-pressed="true"] {
+  opacity: 0.56;
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+  background: rgba(54, 30, 8, 0.68);
+}
+
+.quick-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(168, 162, 158, 0.75);
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#overlay-tiktok-toggle[data-status="connected"] {
+  opacity: 0.48;
+  border-color: rgba(52, 211, 153, 0.52);
+  color: #a7f3d0;
+}
+
+#overlay-tiktok-toggle[data-status="connected"] .quick-status-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+#overlay-tiktok-toggle[data-status="connecting"] {
+  opacity: 0.62;
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #fde68a;
+}
+
+#overlay-tiktok-toggle[data-status="connecting"] .quick-status-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+  animation: lbTimerPulse 1s ease-in-out infinite;
+}
+
+#overlay-tiktok-toggle[data-status="error"] {
+  opacity: 0.62;
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+#overlay-tiktok-toggle[data-status="error"] .quick-status-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.85);
 }
 
 .battle-toggle-label {
