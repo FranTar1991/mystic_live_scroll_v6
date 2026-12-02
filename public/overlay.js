@@ -38,6 +38,31 @@
     const shoutoutCrown = document.getElementById("shoutout-crown");
     const shoutoutKicker = document.getElementById("shoutout-kicker");
     const shoutoutLine = document.getElementById("shoutout-line");
+    const battleModeToggle = document.getElementById("battle-mode-toggle");
+
+    function setBattleMode(enabled) {
+      const next = Boolean(enabled);
+      if (stageContainer) {
+        stageContainer.classList.toggle("battle-mode", next);
+      }
+      if (battleModeToggle) {
+        battleModeToggle.setAttribute("aria-checked", next ? "true" : "false");
+        battleModeToggle.title = next ? "Exit Battle Mode" : "Battle Mode";
+      }
+      if (!state.isBusy) {
+        parkHandResting();
+      }
+      if (!next) {
+        requestAnimationFrame(syncLeaderboardScroll);
+      }
+    }
+
+    if (battleModeToggle) {
+      battleModeToggle.addEventListener("click", () => {
+        const isActive = stageContainer?.classList.contains("battle-mode");
+        setBattleMode(!isActive);
+      });
+    }
 
     const TOP_GIFTER_TTL_MS = 2 * 60 * 1000;
     const SUPER_BIG_PIN_TTL_MS = 10 * 60 * 1000;
@@ -1072,10 +1097,6 @@
       leaderboardList.innerHTML = "";
 
       if (!entries.length) {
-        const emptyLi = document.createElement("li");
-        emptyLi.className = "lb-empty";
-        emptyLi.textContent = "Entra al live y da likes para subir al Top ✨";
-        leaderboardList.appendChild(emptyLi);
         requestAnimationFrame(syncLeaderboardScroll);
         return;
       }
@@ -3121,6 +3142,10 @@
         const avatarUrl = event.viewer?.avatarUrl || null;
         const username = event.viewer?.username || `Top${rank}`;
         const trophySvg = createTopRankTrophySvg(rank);
+        const fallbackCategory = rank === 1 ? "big" : rank === 2 ? "medium" : "small";
+        const rewardCategory = event.category || fallbackCategory;
+        const rewardMeta = resolveGiftTier({ giftCategory: rewardCategory, tier: "color" });
+        const rewardCoins = rewardCategory === "big" ? 100 : rewardCategory === "medium" ? 20 : 1;
 
         if (rank === 1) {
           playTop3Chime(1);
@@ -3131,7 +3156,7 @@
           username,
           avatarUrl,
           giftPictureUrl: trophySvg,
-          category: "small",
+          category: rewardMeta.category,
           giftName: `Top #${rank}`
         });
 
@@ -3140,11 +3165,11 @@
           avatar: avatarUrl,
           name: username,
           tier: "color",
-          giftCategory: "small",
-          coins: 1,
+          giftCategory: rewardMeta.category,
+          coins: rewardCoins,
           giftName: `Top #${rank}`,
           giftPictureUrl: trophySvg,
-          badgeOverride: `TOP #${rank} · BRODERES`,
+          badgeOverride: `TOP #${rank} · ${rewardMeta.badgeText || rewardMeta.label.toUpperCase()}`,
           isTop3Reward: true
         });
       } else if (event.type === "chat") {

@@ -1719,3 +1719,163 @@ li.top3 .lb-pts {
   78% { opacity: 1; transform: translate(-50%, -72%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -105%) scale(0.94); }
 }
+
+/* -------------------------------------------------------------------------
+   Layer 7: Subtle Lower-Left Battle Mode Toggle
+   ------------------------------------------------------------------------- */
+#battle-mode-toggle {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 248, 235, 0.16);
+  background: rgba(16, 11, 8, 0.48);
+  color: rgba(254, 243, 199, 0.72);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.34;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, transform 0.16s ease;
+}
+
+#battle-mode-toggle:hover,
+#battle-mode-toggle:focus-visible {
+  opacity: 0.94;
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(20, 13, 9, 0.82);
+  outline: none;
+}
+
+#battle-mode-toggle:active {
+  transform: scale(0.96);
+}
+
+.battle-toggle-label {
+  line-height: 1;
+  pointer-events: none;
+}
+
+.battle-toggle-track {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background-color 0.22s ease;
+  flex-shrink: 0;
+}
+
+.battle-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f5f5f4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+}
+
+#battle-mode-toggle[aria-checked="true"] {
+  opacity: 0.42;
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+#battle-mode-toggle[aria-checked="true"]:hover,
+#battle-mode-toggle[aria-checked="true"]:focus-visible {
+  opacity: 0.96;
+}
+
+#battle-mode-toggle[aria-checked="true"] .battle-toggle-track {
+  background: rgba(245, 158, 11, 0.88);
+}
+
+#battle-mode-toggle[aria-checked="true"] .battle-toggle-thumb {
+  transform: translateX(12px);
+  background: #fffbeb;
+}
+
+/* -------------------------------------------------------------------------
+   Battle Mode Layout State — Canvas-First Focus
+   ------------------------------------------------------------------------- */
+#stage-container.battle-mode #leaderboard-panel,
+#stage-container.battle-mode #top-gifters-rack,
+#stage-container.battle-mode #paper-queue-badge,
+#stage-container.battle-mode #country-bubble-layer,
+#stage-container.battle-mode #shoutout-caption {
+  display: none !important;
+}
+
+#stage-container.battle-mode #desk-shimmer {
+  background:
+    radial-gradient(circle at 50% 48%, rgba(253, 224, 71, 0.34) 0%, rgba(245, 158, 11, 0.14) 38%, transparent 74%),
+    linear-gradient(125deg, transparent 22%, rgba(254, 240, 138, 0.42) 48%, rgba(251, 191, 36, 0.18) 54%, transparent 76%);
+}
+
+#stage-container.battle-mode #paper-sheet {
+  top: 4%;
+  left: 3%;
+  width: 94%;
+  height: 88%;
+  padding: 4.5% 4.5% 3.5% 4.5%;
+  justify-content: center;
+  transform: translate3d(0, 0, 0) rotate(0deg);
+}
+
+#stage-container.battle-mode #paper-sheet.slide-out {
+  transform: translate3d(120%, 14%, 0) rotate(14deg);
+  opacity: 0.85;
+}
+
+#stage-container.battle-mode #paper-sheet.slide-in-prep {
+  transition: none !important;
+  transform: translate3d(120%, -12%, 0) rotate(-8deg);
+  opacity: 1;
+}
+
+#stage-container.battle-mode #portrait-stage-box {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 82%;
+  aspect-ratio: 1 / 1.06;
+  flex: 0 1 auto;
+}
+
+/* Ensure portrait canvas expands to fill the available width on portrait screens */
+@media (max-aspect-ratio: 4 / 5) {
+  #stage-container.battle-mode #portrait-stage-box {
+    width: 100%;
+  }
+}
+
+/* On wider / square viewports, size by height so the paper never overflows */
+@media (min-aspect-ratio: 4 / 5) {
+  #stage-container.battle-mode #portrait-stage-box {
+    height: 80%;
+  }
+}
+
+#stage-container.battle-mode #signature-wrapper {
+  margin-top: 3.5%;
+  height: 14%;
+  flex: none;
+}
+
+#stage-container.battle-mode #signature-text {
+  font-size: clamp(1.55rem, 4.1vh, 2.6rem);
+}

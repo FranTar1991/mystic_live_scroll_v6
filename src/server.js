@@ -270,10 +270,16 @@ function createMysticServer(options = {}) {
     );
 
     if (top3Winners.length > 0) {
+      const rankRewardTiers = [
+        GIFT_CATEGORY_META.big, // #1 -> Super Tuanis
+        GIFT_CATEGORY_META.medium, // #2 -> Los Tuanis
+        GIFT_CATEGORY_META.small // #3 -> Broderes
+      ];
       top3Winners.forEach((winner, idx) => {
         const rank = idx + 1;
+        const rewardTier = rankRewardTiers[idx] || GIFT_CATEGORY_META.small;
         console.log(
-          `[TOP 3 REWARD] #${rank} ${winner.username} (${winner.points} pts) -> Broderes`
+          `[TOP 3 REWARD] #${rank} ${winner.username} (${winner.points} pts) -> ${rewardTier.label}`
         );
         emitEvent("top3_reward", {
           rank,
@@ -283,16 +289,21 @@ function createMysticServer(options = {}) {
             avatarUrl: winner.avatarUrl
           },
           points: winner.points,
-          category: "small",
-          categoryLabel: "Broderes",
-          priority: 1
+          category: rewardTier.category,
+          categoryLabel: rewardTier.label,
+          priority: rewardTier.priority
         });
       });
 
       if (!silent) {
-        const names = top3Winners.map((w, i) => `#${i + 1} @${w.username}`).join(", ");
+        const names = top3Winners
+          .map((w, i) => {
+            const rewardTier = rankRewardTiers[i] || GIFT_CATEGORY_META.small;
+            return `#${i + 1} @${w.username} (${rewardTier.label})`;
+          })
+          .join(", ");
         emitSystemMessage(
-          `${automatic ? "3-minute ranking reset!" : "Ranking round ended!"} Top 3 rewarded to Broderes: ${names}`
+          `${automatic ? "3-minute ranking reset!" : "Ranking round ended!"} Top 3 rewarded: ${names}`
         );
       }
       return top3Winners;

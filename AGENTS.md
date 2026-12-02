@@ -136,6 +136,11 @@ When modifying this project, verify:
 
 ## Change log
 
+- **v6.3.16 (2026-12-01):**
+  - Added **Battle Mode** directly on the 9:16 Overlay (`public/index.html`, `public/style.css`, `public/overlay.js`) with a discreet single-click toggle (`#battle-mode-toggle`) in the lower-left corner (not in the Control Panel).
+  - Activating Battle Mode toggles `.battle-mode` on `#stage-container`, hiding auxiliary UI panels (`#leaderboard-panel`, `#top-gifters-rack`, `#paper-queue-badge`, `#country-bubble-layer`, `#shoutout-caption`) and expanding/centering `#paper-sheet` (`width: 94%`, `height: 88%`, adaptive to screen dimensions) while preserving all portrait/gift drawing animations, queues, audio, and transitions untouched.
+  - Separated the Control Panel and 9:16 Overlay into **two independent Electron processes** in `src/electron/main.js` (`--overlay-only` child process with isolated `userData` and IPC lifecycle sync) so bringing the Control Panel to the foreground on macOS never pulls the Overlay window forward, and each window appears as its own separate icon on the macOS Dock.
+  - Added distinct 512×512 macOS Dock & browser favicon icons: `public/assets/icon-control.png` / `.svg` (indigo studio sliders for Control Panel) and `public/assets/icon-overlay.png` / `.svg` (walnut/gold 9:16 sketch sheet & pencil for Overlay 9:16).
 - **v6.3.15 (2026-11-30):**
   - Lowered gift category coin thresholds to a 1–500+ scale across `src/server.js`, `public/overlay.js`, `public/control.html`, `public/control.js`, and `public/style.css`: **Broderes** (`small`: 1–19 coins), **Los Tuanis** (`medium`: 20–99 coins), **Super Tuanis** (`big`: 100–499 coins), and **Las Bestias** (`super_big`: 500+ coins); lowered **Broderes** post-drawing showcase hold to `2.5s`.
   - Fixed the `tiktok-live-proto/v3` gift combo streak bug in `src/tiktok-connector.js` (`data.gift.type` / `data.gift.combo` + `repeatCount || comboCount`) so combo streaks wait for `repeatEnd` and draw once with the full streak count.
