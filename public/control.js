@@ -23,6 +23,10 @@ if (i18n) i18n.setLanguage(initialLang);
 
 let currentTikTokStatus = "disconnected";
 let lastTikTokInfo = null;
+let savedTikTokProfiles = [];
+let activeTikTokProfile = "";
+let profilesHydrated = false;
+let eulerKeyVisible = false;
 let lastServerConnected = null;
 let lastLiveState = null;
 let eventHistory = [];
@@ -52,23 +56,135 @@ let overlayConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// 1. PERSISTED SETTINGS (TikTok username + hand calibration)
+// 1. PERSISTED SETTINGS (TikTok accounts + hand calibration)
 // ---------------------------------------------------------------------------
 const savedUsername = localStorage.getItem(USERNAME_STORAGE_KEY);
-$("tiktok-username").value =
-  savedUsername && savedUsername.trim() ? savedUsername : DEFAULT_USERNAME;
+if (savedUsername && savedUsername.trim()) {
+  $("tiktok-username").value = savedUsername.trim().replace(/^@/, "");
+}
 
 function pushTikTokPrefs() {
   const username = ($("tiktok-username")?.value || "").trim().replace(/^@/, "");
   const signApiKey = ($("euler-api-key")?.value || "").trim();
+  if (!username) return;
   socket.emit("tiktok:prefs", {
-    username: username || DEFAULT_USERNAME,
+    username,
     signApiKey
   });
 }
 
+function syncEulerToggleLabel() {
+  const btn = $("euler-key-toggle");
+  if (!btn) return;
+  btn.textContent = eulerKeyVisible ? t("s1.hideKey") : t("s1.showKey");
+}
+
+function applyProfileToInputs(profile) {
+  if (!profile) return;
+  const cleanUser = String(profile.username || "").trim().replace(/^@/, "");
+  const cleanKey = typeof profile.eulerApiKey === "string" ? profile.eulerApiKey.trim() : "";
+  $("tiktok-username").value = cleanUser;
+  $("euler-api-key").value = cleanKey;
+  if (cleanUser) localStorage.setItem(USERNAME_STORAGE_KEY, cleanUser);
+  if (cleanKey) localStorage.setItem(EULER_KEY_STORAGE_KEY, cleanKey);
+  else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
+  pushTikTokPrefs();
+}
+
+function renderTikTokProfiles() {
+  const list = $("tiktok-profiles-list");
+  if (!list) return;
+  list.innerHTML = "";
+
+  const busy = currentTikTokStatus === "connecting" || currentTikTokStatus === "connected";
+  const currentInputUser = ($("tiktok-username")?.value || "").trim().replace(/^@/, "").toLowerCase();
+
+  if (!savedTikTokProfiles.length) {
+    const empty = document.createElement("span");
+    empty.className = "saved-accounts-empty";
+    empty.textContent = t("s1.noSavedAccounts");
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const profile of savedTikTokProfiles) {
+    const isActive =
+      currentInputUser
+        ? profile.username.toLowerCase() === currentInputUser
+        : profile.username.toLowerCase() === activeTikTokProfile.toLowerCase();
+
+    const chip = document.createElement("div");
+    chip.className = `account-chip${isActive ? " active" : ""}`;
+    chip.setAttribute("role", "listitem");
+
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "account-chip-select";
+    selectBtn.disabled = busy;
+    selectBtn.title = profile.hasKey
+      ? `@${profile.username} · ${profile.keyHint}`
+      : `@${profile.username} · ${t("s1.defaultKeyHint")}`;
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "account-chip-name";
+    nameSpan.textContent = `@${profile.username}`;
+    selectBtn.appendChild(nameSpan);
+
+    const keySpan = document.createElement("span");
+    keySpan.className = `account-chip-key${profile.hasKey ? "" : " no-key"}`;
+    keySpan.textContent = profile.hasKey ? profile.keyHint : t("s1.defaultKeyHint");
+    selectBtn.appendChild(keySpan);
+
+    selectBtn.addEventListener("click", () => {
+      if (currentTikTokStatus === "connecting" || currentTikTokStatus === "connected") return;
+      activeTikTokProfile = profile.username;
+      applyProfileToInputs(profile);
+      renderTikTokProfiles();
+      socket.emit("tiktok:profiles:select", { username: profile.username });
+    });
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "account-chip-remove";
+    removeBtn.disabled = busy;
+    removeBtn.textContent = "×";
+    removeBtn.title = t("s1.removeAccount", { username: profile.username });
+    removeBtn.setAttribute("aria-label", t("s1.removeAccount", { username: profile.username }));
+    removeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (currentTikTokStatus === "connecting" || currentTikTokStatus === "connected") return;
+      socket.emit("tiktok:profiles:delete", { username: profile.username });
+    });
+
+    chip.appendChild(selectBtn);
+    chip.appendChild(removeBtn);
+    list.appendChild(chip);
+  }
+}
+
+function handleTikTokProfilesUpdate(payload) {
+  savedTikTokProfiles = Array.isArray(payload?.profiles) ? payload.profiles : [];
+  activeTikTokProfile = typeof payload?.activeUsername === "string" ? payload.activeUsername : "";
+
+  if (!profilesHydrated) {
+    profilesHydrated = true;
+    const active =
+      savedTikTokProfiles.find(
+        (p) => p.username.toLowerCase() === activeTikTokProfile.toLowerCase()
+      ) || savedTikTokProfiles[0];
+    if (active) {
+      applyProfileToInputs(active);
+    } else if (!$("tiktok-username").value.trim()) {
+      $("tiktok-username").value = DEFAULT_USERNAME;
+    }
+  }
+
+  renderTikTokProfiles();
+}
+
 $("tiktok-username").addEventListener("input", () => {
   localStorage.setItem(USERNAME_STORAGE_KEY, $("tiktok-username").value);
+  renderTikTokProfiles();
   pushTikTokPrefs();
 });
 
@@ -81,6 +197,56 @@ $("euler-api-key").addEventListener("input", () => {
   if (val) localStorage.setItem(EULER_KEY_STORAGE_KEY, val);
   else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
   pushTikTokPrefs();
+});
+
+$("euler-key-toggle")?.addEventListener("click", () => {
+  eulerKeyVisible = !eulerKeyVisible;
+  $("euler-api-key").type = eulerKeyVisible ? "text" : "password";
+  syncEulerToggleLabel();
+});
+
+$("tiktok-profile-new")?.addEventListener("click", () => {
+  if (currentTikTokStatus === "connecting" || currentTikTokStatus === "connected") return;
+  activeTikTokProfile = "";
+  $("tiktok-username").value = "";
+  $("euler-api-key").value = "";
+  localStorage.removeItem(USERNAME_STORAGE_KEY);
+  localStorage.removeItem(EULER_KEY_STORAGE_KEY);
+  renderTikTokProfiles();
+  $("tiktok-username").focus();
+});
+
+$("tiktok-profile-save")?.addEventListener("click", () => {
+  if (currentTikTokStatus === "connecting" || currentTikTokStatus === "connected") return;
+  const rawUser = $("tiktok-username").value.trim().replace(/^@/, "");
+  const rawKey = $("euler-api-key").value.trim();
+  if (!rawUser) {
+    renderTikTokStatus({
+      status: "error",
+      connected: false,
+      message: t("s1.enterUsernameError")
+    });
+    $("tiktok-username").focus();
+    return;
+  }
+  $("tiktok-username").value = rawUser;
+  localStorage.setItem(USERNAME_STORAGE_KEY, rawUser);
+  if (rawKey) localStorage.setItem(EULER_KEY_STORAGE_KEY, rawKey);
+  else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
+
+  socket.emit(
+    "tiktok:profiles:save",
+    { username: rawUser, eulerApiKey: rawKey, setActive: true },
+    () => {
+      const saveBtn = $("tiktok-profile-save");
+      if (saveBtn) {
+        saveBtn.textContent = t("s1.savedAccount");
+        setTimeout(() => {
+          saveBtn.textContent = t("s1.saveAccount");
+        }, 1400);
+      }
+    }
+  );
 });
 
 $("tiktok-username").addEventListener("keydown", (event) => {
@@ -170,6 +336,8 @@ function applyControlLanguage(lang, { broadcast = false } = {}) {
   // Re-render all dynamic labels in the active language
   renderServerPill();
   renderTikTokStatus(lastTikTokInfo || { status: currentTikTokStatus, connected: currentTikTokStatus === "connected" });
+  renderTikTokProfiles();
+  syncEulerToggleLabel();
   renderSpeedLabel();
   $("sound-toggle-btn").textContent = overlayConfig.soundEnabled ? t("s2.asmrOn") : t("s2.asmrOff");
   if ($("caption-drag-toggle-btn")) {
@@ -315,12 +483,15 @@ function renderTikTokStatus(info) {
   const busy = status === "connecting" || status === "connected";
   $("tiktok-username").disabled = busy;
   $("euler-api-key").disabled = busy;
+  if ($("tiktok-profile-new")) $("tiktok-profile-new").disabled = busy;
+  if ($("tiktok-profile-save")) $("tiktok-profile-save").disabled = busy;
   $("tiktok-connect").disabled = busy;
   $("tiktok-connect").textContent = status === "connecting" ? t("s1.connecting") : t("s1.connect");
   $("tiktok-disconnect").disabled = status !== "connected" && status !== "connecting";
   if ($("euler-badge")) {
     $("euler-badge").textContent = info?.eulerConfigured ? t("s1.eulerActive") : t("s1.eulerNoKey");
   }
+  renderTikTokProfiles();
 }
 
 function connectTikTok() {
@@ -337,19 +508,21 @@ function connectTikTok() {
   }
 
   localStorage.setItem(USERNAME_STORAGE_KEY, raw);
+  if (customEulerKey) localStorage.setItem(EULER_KEY_STORAGE_KEY, customEulerKey);
+  else localStorage.removeItem(EULER_KEY_STORAGE_KEY);
   $("tiktok-username").value = raw;
 
   renderTikTokStatus({
     status: "connecting",
     connected: false,
     username: raw,
-    eulerConfigured: true,
+    eulerConfigured: Boolean(customEulerKey || lastTikTokInfo?.eulerConfigured),
     message: t("s1.connectingMsg", { username: raw })
   });
 
   socket.emit(
     "tiktok:connect",
-    { username: raw, signApiKey: customEulerKey || undefined },
+    { username: raw, signApiKey: customEulerKey },
     (response) => {
     if (!response) return;
     if (response.status) {
@@ -1608,6 +1781,7 @@ socket.on("disconnect", () => {
 });
 
 socket.on("tiktok:status", (info) => renderTikTokStatus(info));
+socket.on("tiktok:profiles", (payload) => handleTikTokProfilesUpdate(payload));
 socket.on("overlay:config", (cfg) => syncConfigUI(cfg));
 socket.on("overlay:status", (info) => renderOverlayStatus(info));
 

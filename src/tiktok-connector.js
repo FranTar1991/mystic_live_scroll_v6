@@ -88,18 +88,26 @@ function getTikTokUser(data = {}) {
 }
 
 class TikTokConnectorManager {
-  constructor({ onEvent, onStatusChange, onSystemMessage } = {}) {
+  constructor({ onEvent, onStatusChange, onSystemMessage, initialUsername, initialApiKey } = {}) {
     this.onEvent = onEvent || (() => {});
     this.onStatusChange = onStatusChange || (() => {});
     this.onSystemMessage = onSystemMessage || (() => {});
 
+    const startUser = String(initialUsername || DEFAULT_TIKTOK_USERNAME)
+      .trim()
+      .replace(/^@/, "") || DEFAULT_TIKTOK_USERNAME;
+    const startKey =
+      typeof initialApiKey === "string" && initialApiKey.trim()
+        ? initialApiKey.trim()
+        : DEFAULT_EULER_API_KEY;
+
     this.activeConnection = null;
     this.seenDebugTypes = {};
-    this.eulerApiKey = DEFAULT_EULER_API_KEY;
+    this.eulerApiKey = startKey;
     this.status = {
       status: "disconnected",
       connected: false,
-      username: DEFAULT_TIKTOK_USERNAME,
+      username: startUser,
       roomId: null,
       eulerConfigured: Boolean(this.eulerApiKey),
       message: "TikTok connector not started. Click Connect when ready."

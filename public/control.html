@@ -131,13 +131,20 @@
             <span id="tiktok-room" class="room-badge hidden"></span>
           </div>
           <p id="tiktok-message" class="status-message" data-i18n="s1.defaultDisconnected">TikTok connector not started. Click Connect when ready.</p>
+          <div id="saved-accounts-section" class="saved-accounts-section">
+            <div class="saved-accounts-head">
+              <span class="saved-accounts-label" data-i18n="s1.savedAccounts">Saved accounts</span>
+              <button id="tiktok-profile-new" class="mini-btn" type="button" data-i18n="s1.newAccount">+ New</button>
+            </div>
+            <div id="tiktok-profiles-list" class="saved-accounts-list" role="list"></div>
+          </div>
           <div class="tiktok-controls">
             <label class="username-field">
               <span data-i18n="s1.usernameLabel">TikTok @username</span>
               <input
                 id="tiktok-username"
                 type="text"
-                value="fran.tardencilla"
+                value=""
                 placeholder="@username"
                 data-i18n-placeholder="s1.usernamePlaceholder"
                 autocomplete="off"
@@ -153,15 +160,19 @@
           <div class="euler-row" style="margin-top: 10px;">
             <label class="username-field">
               <span><span data-i18n="s1.eulerLabel">EulerStream API key</span> <small id="euler-badge" class="muted" data-i18n="s1.eulerConfigured">(configured)</small></span>
-              <input
-                id="euler-api-key"
-                type="password"
-                placeholder="Using configured default EulerStream key"
-                data-i18n-placeholder="s1.eulerPlaceholder"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="128"
-              >
+              <div class="euler-input-wrap">
+                <input
+                  id="euler-api-key"
+                  type="password"
+                  placeholder="Enter EulerStream API key (or leave blank for default)"
+                  data-i18n-placeholder="s1.eulerPlaceholder"
+                  autocomplete="off"
+                  spellcheck="false"
+                  maxlength="256"
+                >
+                <button id="euler-key-toggle" class="secondary-btn compact-btn" type="button" data-i18n="s1.showKey">Show</button>
+                <button id="tiktok-profile-save" class="secondary-btn compact-btn" type="button" data-i18n="s1.saveAccount">Save</button>
+              </div>
             </label>
           </div>
           <p class="note" data-i18n-html="s1.noteHtml">TikTok stays disconnected on startup. Joins draw in <strong>B&amp;W</strong>; gifts draw in <strong>Color</strong>.</p>

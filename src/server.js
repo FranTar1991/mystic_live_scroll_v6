@@ -4,10 +4,12 @@ const path = require("path");
 const { Server } = require("socket.io");
 const {
   DEFAULT_TIKTOK_USERNAME,
+  DEFAULT_EULER_API_KEY,
   TikTokConnectorManager,
   cleanName,
   extractAvatarUrl
 } = require("./tiktok-connector");
+const { createTikTokProfilesStore } = require("./tiktok-profiles-store");
 const { createLiveFxBackend } = require("./livefx-backend");
 
 const LEADERBOARD_MAX_ENTRIES = 10;
@@ -764,7 +766,19 @@ function createMysticServer(options = {}) {
 
   let livefx = null;
 
+  const tiktokProfilesStore =
+    options.tiktokProfilesStore ||
+    createTikTokProfilesStore({
+      userDataDir: options.userDataDir,
+      defaultUsername: DEFAULT_TIKTOK_USERNAME,
+      defaultEulerApiKey: DEFAULT_EULER_API_KEY
+    });
+
+  const initialActiveProfile = tiktokProfilesStore.getActiveProfile();
+
   const tiktok = new TikTokConnectorManager({
+    initialUsername: initialActiveProfile?.username || DEFAULT_TIKTOK_USERNAME,
+    initialApiKey: initialActiveProfile?.eulerApiKey || DEFAULT_EULER_API_KEY,
     onEvent: (type, data) => handleEvent(type, data),
     onStatusChange: (status) => {
       io.emit("tiktok:status", status);
@@ -838,11 +852,79 @@ function createMysticServer(options = {}) {
     }
   });
 
+  let preferredTikTokUsername = initialActiveProfile?.username || null;
+  let preferredSignApiKey = initialActiveProfile?.eulerApiKey || undefined;
+
+  function broadcastTikTokProfiles() {
+    const profileState = tiktokProfilesStore.getState();
+    io.emit("tiktok:profiles", profileState);
+    return profileState;
+  }
+
+  function syncPreferredFromActiveProfile() {
+    const active = tiktokProfilesStore.getActiveProfile();
+    preferredTikTokUsername = active?.username || null;
+    preferredSignApiKey = active?.eulerApiKey || undefined;
+  }
+
+  async function connectWithProfileRemember(requestedUsername, requestedApiKey) {
+    const targetUsername =
+      (requestedUsername && String(requestedUsername).trim().replace(/^@/, "")) ||
+      preferredTikTokUsername ||
+      tiktok.getStatus().username;
+    const savedProfile = targetUsername ? tiktokProfilesStore.getProfile(targetUsername) : null;
+
+    let targetKey;
+    if (typeof requestedApiKey === "string") {
+      targetKey = requestedApiKey.trim();
+    } else if (preferredSignApiKey !== undefined && targetUsername === preferredTikTokUsername) {
+      targetKey = preferredSignApiKey;
+    } else if (savedProfile?.eulerApiKey) {
+      targetKey = savedProfile.eulerApiKey;
+    } else {
+      targetKey = "";
+    }
+
+    if (targetUsername) {
+      preferredTikTokUsername = targetUsername;
+      preferredSignApiKey = targetKey || undefined;
+      tiktokProfilesStore.upsertProfile({
+        username: targetUsername,
+        eulerApiKey: targetKey,
+        setActive: true
+      });
+      broadcastTikTokProfiles();
+    }
+
+    return tiktok.connect(targetUsername, targetKey);
+  }
+
+  app.get("/api/tiktok/profiles", (_req, res) => {
+    res.json(tiktokProfilesStore.getState());
+  });
+
+  app.post("/api/tiktok/profiles", (req, res) => {
+    const username = req.body?.username;
+    const eulerApiKey = req.body?.eulerApiKey;
+    const setActive = req.body?.setActive !== false;
+    const next = tiktokProfilesStore.upsertProfile({ username, eulerApiKey, setActive });
+    syncPreferredFromActiveProfile();
+    broadcastTikTokProfiles();
+    res.json({ ok: true, ...next });
+  });
+
+  app.delete("/api/tiktok/profiles/:username", (req, res) => {
+    const next = tiktokProfilesStore.removeProfile(req.params.username);
+    syncPreferredFromActiveProfile();
+    broadcastTikTokProfiles();
+    res.json({ ok: true, ...next });
+  });
+
   app.post("/api/tiktok/connect", async (req, res) => {
     try {
       const username = req.body?.username;
       const signApiKey = req.body?.signApiKey;
-      const status = await tiktok.connect(username, signApiKey);
+      const status = await connectWithProfileRemember(username, signApiKey);
       res.json(status);
     } catch (error) {
       res.status(400).json({
@@ -876,13 +958,11 @@ function createMysticServer(options = {}) {
   // SOCKET.IO
   // ----------------------------------------
 
-  let preferredTikTokUsername = null;
-  let preferredSignApiKey = undefined;
-
   io.on("connection", (socket) => {
     livefx.attachSocketHandlers(socket);
     socket.emit("state:update", publicState());
     socket.emit("tiktok:status", tiktok.getStatus());
+    socket.emit("tiktok:profiles", tiktokProfilesStore.getState());
     socket.emit("events:history", state.eventLog);
     socket.emit("overlay:config", overlayConfig);
     socket.emit("overlay:status", overlayStatus);
@@ -895,6 +975,7 @@ function createMysticServer(options = {}) {
     socket.on("request:state", () => {
       socket.emit("state:update", publicState());
       socket.emit("tiktok:status", tiktok.getStatus());
+      socket.emit("tiktok:profiles", tiktokProfilesStore.getState());
       socket.emit("events:history", state.eventLog);
       socket.emit("overlay:config", overlayConfig);
       socket.emit("overlay:status", overlayStatus);
@@ -948,19 +1029,34 @@ function createMysticServer(options = {}) {
       }
     });
 
+    socket.on("tiktok:profiles:save", (payload = {}, callback) => {
+      const next = tiktokProfilesStore.upsertProfile({
+        username: payload?.username,
+        eulerApiKey: payload?.eulerApiKey,
+        setActive: payload?.setActive !== false
+      });
+      syncPreferredFromActiveProfile();
+      broadcastTikTokProfiles();
+      if (typeof callback === "function") callback({ ok: true, ...next });
+    });
+
+    socket.on("tiktok:profiles:select", (payload = {}, callback) => {
+      const next = tiktokProfilesStore.selectProfile(payload?.username);
+      syncPreferredFromActiveProfile();
+      broadcastTikTokProfiles();
+      if (typeof callback === "function") callback({ ok: true, ...next });
+    });
+
+    socket.on("tiktok:profiles:delete", (payload = {}, callback) => {
+      const next = tiktokProfilesStore.removeProfile(payload?.username);
+      syncPreferredFromActiveProfile();
+      broadcastTikTokProfiles();
+      if (typeof callback === "function") callback({ ok: true, ...next });
+    });
+
     socket.on("tiktok:connect", async (payload, callback) => {
       try {
-        const targetUsername =
-          (payload?.username && String(payload.username).trim().replace(/^@/, "")) ||
-          preferredTikTokUsername ||
-          tiktok.getStatus().username;
-        const targetKey =
-          payload?.signApiKey !== undefined ? payload.signApiKey : preferredSignApiKey;
-        if (targetUsername) preferredTikTokUsername = targetUsername;
-        if (payload?.signApiKey !== undefined) {
-          preferredSignApiKey = String(payload.signApiKey || "").trim() || undefined;
-        }
-        const status = await tiktok.connect(targetUsername, targetKey);
+        const status = await connectWithProfileRemember(payload?.username, payload?.signApiKey);
         if (typeof callback === "function") callback({ ok: true, status });
       } catch (error) {
         if (typeof callback === "function") {

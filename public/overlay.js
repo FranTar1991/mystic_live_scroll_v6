@@ -2034,311 +2034,13 @@
       return outCanvas;
     }
 
-    function drawRoyalFiligreeOnCanvas(ctx, W, H, isSuperBig) {
-      ctx.save();
-      const gold = isSuperBig ? "rgba(212, 155, 28, 0.72)" : "rgba(202, 148, 42, 0.42)";
-      const brightGold = isSuperBig ? "rgba(253, 224, 71, 0.85)" : "rgba(250, 204, 21, 0.5)";
-
-      // Delicate painted oval aura around the portrait
-      ctx.strokeStyle = gold;
-      ctx.lineWidth = isSuperBig ? 2.2 : 1.4;
-      ctx.beginPath();
-      ctx.ellipse(W * 0.5, H * 0.48, W * 0.44, H * 0.45, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      if (isSuperBig) {
-        ctx.strokeStyle = brightGold;
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([5, 6]);
-        ctx.beginPath();
-        ctx.ellipse(W * 0.5, H * 0.48, W * 0.465, H * 0.475, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Ornate hand-inked golden corner flourishes
-        const corners = [
-          [14, 14, 1, 1],
-          [W - 14, 14, -1, 1],
-          [14, H - 14, 1, -1],
-          [W - 14, H - 14, -1, -1]
-        ];
-        ctx.strokeStyle = "rgba(180, 118, 16, 0.78)";
-        ctx.lineWidth = 2;
-        ctx.lineCap = "round";
-        for (const [cx, cy, sx, sy] of corners) {
-          ctx.beginPath();
-          ctx.moveTo(cx, cy + sy * 28);
-          ctx.quadraticCurveTo(cx, cy, cx + sx * 28, cy);
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(cx + sx * 8, cy + sy * 8, 3.2, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(234, 179, 8, 0.82)";
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-
     function buildProcessedSketch(img, tier) {
-      const W = portraitCanvas.width;
-      const H = portraitCanvas.height;
-
-      const srcCanvas = document.createElement("canvas");
-      srcCanvas.width = W;
-      srcCanvas.height = H;
-      const sCtx = srcCanvas.getContext("2d");
-
-      const imgRatio = img.width / img.height;
-      const canvasRatio = W / H;
-      let drawW = W, drawH = H, offsetX = 0, offsetY = 0;
-      if (imgRatio > canvasRatio) {
-        drawW = H * imgRatio;
-        offsetX = -(drawW - W) / 2;
-      } else {
-        drawH = W / imgRatio;
-        offsetY = -(drawH - H) / 2;
-      }
-      sCtx.drawImage(img, offsetX, offsetY, drawW, drawH);
-
-      const srcData = sCtx.getImageData(0, 0, W, H);
-      const px = srcData.data;
-
-      const lum = new Float32Array(W * H);
-      for (let i = 0; i < W * H; i++) {
-        const idx = i * 4;
-        lum[i] = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
-      }
-
-      const outCanvas = document.createElement("canvas");
-      outCanvas.width = W;
-      outCanvas.height = H;
-      const oCtx = outCanvas.getContext("2d");
-      const outData = oCtx.createImageData(W, H);
-      const oPx = outData.data;
-
-      const isPaidTier = tier !== "bw" && tier !== "viewer";
-      let lineCanvas = null;
-      let lineCtx = null;
-      let lineData = null;
-      let lPx = null;
-      if (isPaidTier) {
-        lineCanvas = document.createElement("canvas");
-        lineCanvas.width = W;
-        lineCanvas.height = H;
-        lineCtx = lineCanvas.getContext("2d");
-        lineData = lineCtx.createImageData(W, H);
-        lPx = lineData.data;
-      }
-
-      const anchors = [];
-
-      for (let y = 1; y < H - 1; y++) {
-        for (let x = 1; x < W - 1; x++) {
-          const i = y * W + x;
-          const idx = i * 4;
-
-          const nx = (x - W * 0.5) / (W * 0.44);
-          const ny = (y - H * 0.48) / (H * 0.45);
-          const radialDist = Math.sqrt(nx * nx + ny * ny);
-          const edgeFade = Math.max(0, Math.min(1, 1.25 - radialDist * 0.92));
-
-          if (edgeFade <= 0.02) {
-            oPx[idx] = 255;
-            oPx[idx + 1] = 255;
-            oPx[idx + 2] = 255;
-            oPx[idx + 3] = 0;
-            if (lPx) {
-              lPx[idx] = 255;
-              lPx[idx + 1] = 255;
-              lPx[idx + 2] = 255;
-              lPx[idx + 3] = 0;
-            }
-            continue;
-          }
-
-          const gx =
-            -lum[(y - 1) * W + (x - 1)] + lum[(y - 1) * W + (x + 1)] +
-            -2 * lum[y * W + (x - 1)] + 2 * lum[y * W + (x + 1)] +
-            -lum[(y + 1) * W + (x - 1)] + lum[(y + 1) * W + (x + 1)];
-          const gy =
-            -lum[(y - 1) * W + (x - 1)] - 2 * lum[(y - 1) * W + x] - lum[(y - 1) * W + (x + 1)] +
-            lum[(y + 1) * W + (x - 1)] + 2 * lum[(y + 1) * W + x] + lum[(y + 1) * W + (x + 1)];
-          const edge = Math.min(255, Math.sqrt(gx * gx + gy * gy) * 0.55);
-
-          const hatch1 = Math.sin((x + y) * 0.65) * 14;
-          const hatch2 = Math.cos((x - y * 1.2) * 0.85) * 10;
-          const grain = hatch1 + hatch2;
-
-          // Build Stage-1 line-art underdrawing for all paid tiers
-          if (lPx) {
-            const inkStrength = Math.min(1, (edge * 1.35 + Math.max(0, 128 - lum[i]) * 0.45) / 215);
-            const paperR = 252;
-            const paperG = 247;
-            const paperB = 236;
-            // Warm sepia ink for small/medium, royal ochre-umber ink for big/super_big
-            const inkR = tier === "super_big" ? 96 : tier === "big" ? 78 : 66;
-            const inkG = tier === "super_big" ? 64 : tier === "big" ? 54 : 48;
-            const inkB = tier === "super_big" ? 26 : tier === "big" ? 32 : 36;
-            const mix = Math.max(0, Math.min(1, inkStrength * 0.88));
-            lPx[idx] = Math.round(paperR * (1 - mix) + inkR * mix);
-            lPx[idx + 1] = Math.round(paperG * (1 - mix) + inkG * mix);
-            lPx[idx + 2] = Math.round(paperB * (1 - mix) + inkB * mix);
-            lPx[idx + 3] = Math.round(Math.min(238, (45 + mix * 205) * edgeFade));
-          }
-
-          if (tier === "bw" || tier === "viewer") {
-            // Viewer (0 coins): Raw Graphite / Charcoal (B&W)
-            let shade = lum[i] * 1.06 + grain - edge * 0.85;
-            shade = Math.max(18, Math.min(252, shade));
-            const finalVal = Math.round(252 * (1 - edgeFade) + shade * edgeFade);
-            oPx[idx] = finalVal;
-            oPx[idx + 1] = finalVal - 2;
-            oPx[idx + 2] = finalVal - 5;
-            oPx[idx + 3] = Math.round(245 * edgeFade);
-          } else if (tier === "small") {
-            // Broderes (1-19 coins): Warm Sepia Ink & Soft Watercolor Wash
-            const r = px[idx];
-            const g = px[idx + 1];
-            const b = px[idx + 2];
-            const l = lum[i];
-            const sepR = Math.min(255, l * 1.09 + 16);
-            const sepG = Math.min(255, l * 0.96 + 5);
-            const sepB = Math.max(0, l * 0.81 - 10);
-            const colorMix = 0.56;
-            const washBloom = Math.sin(x * 0.045) * Math.cos(y * 0.045) * 6;
-            let cr = sepR * (1 - colorMix) + r * colorMix + washBloom + grain * 0.62 - edge * 0.72;
-            let cg = sepG * (1 - colorMix) + g * colorMix + washBloom * 0.6 + grain * 0.62 - edge * 0.72;
-            let cb = sepB * (1 - colorMix) + b * colorMix - washBloom * 0.3 + grain * 0.62 - edge * 0.72;
-
-            cr = Math.max(22, Math.min(252, cr));
-            cg = Math.max(18, Math.min(246, cg));
-            cb = Math.max(14, Math.min(238, cb));
-
-            oPx[idx] = Math.round(252 * (1 - edgeFade) + cr * edgeFade);
-            oPx[idx + 1] = Math.round(247 * (1 - edgeFade) + cg * edgeFade);
-            oPx[idx + 2] = Math.round(238 * (1 - edgeFade) + cb * edgeFade);
-            oPx[idx + 3] = Math.round(246 * edgeFade);
-          } else if (tier === "medium") {
-            // Los Tuanis (20-99 coins): Vibrant Colored Pencil & Gouache with Studio Rim Light
-            const r = px[idx];
-            const g = px[idx + 1];
-            const b = px[idx + 2];
-            const avg = (r + g + b) / 3;
-            const satBoost = 1.42;
-            const rimGlow = Math.max(0, 1 - Math.abs(radialDist - 0.88) * 3.8) * 16;
-            const fineHatch = Math.sin((x * 1.15 + y * 0.85) * 0.55) * 7;
-
-            let cr = avg + (r - avg) * satBoost + 5 + rimGlow + fineHatch - edge * 0.66;
-            let cg = avg + (g - avg) * satBoost + 2 + rimGlow * 0.72 + fineHatch - edge * 0.66;
-            let cb = avg + (b - avg) * satBoost - 1 + rimGlow * 0.25 + fineHatch - edge * 0.66;
-
-            cr = Math.max(18, Math.min(254, cr));
-            cg = Math.max(15, Math.min(250, cg));
-            cb = Math.max(14, Math.min(246, cb));
-
-            oPx[idx] = Math.round(253 * (1 - edgeFade) + cr * edgeFade);
-            oPx[idx + 1] = Math.round(249 * (1 - edgeFade) + cg * edgeFade);
-            oPx[idx + 2] = Math.round(241 * (1 - edgeFade) + cb * edgeFade);
-            oPx[idx + 3] = Math.round(250 * edgeFade);
-          } else if (tier === "big") {
-            // Super Tuanis (100-499 coins): Gallery Oil Pastel + Golden-Hour Rim + Gold-Leaf Flecks
-            const r = px[idx];
-            const g = px[idx + 1];
-            const b = px[idx + 2];
-            const avg = (r + g + b) / 3;
-            // Gentle gallery S-curve contrast
-            const contrast = (v) => ((v - 128) * 1.12 + 128);
-            const satBoost = 1.5;
-            const brushTex = Math.sin((x * 0.45 + y * 0.25)) * 5 + Math.cos((x * 0.2 - y * 0.5)) * 4;
-            const goldRim = Math.max(0, 1 - Math.abs(radialDist - 0.86) * 3.2) * 30;
-            const isGoldFleck = edge > 96 && lum[i] > 150 && ((x * 7 + y * 13) % 11 === 0);
-
-            let cr = contrast(avg + (r - avg) * satBoost) + 8 + goldRim + brushTex - edge * 0.56;
-            let cg = contrast(avg + (g - avg) * satBoost) + 4 + goldRim * 0.78 + brushTex - edge * 0.56;
-            let cb = contrast(avg + (b - avg) * satBoost) - 3 + goldRim * 0.12 + brushTex - edge * 0.56;
-
-            if (isGoldFleck) {
-              cr = 252;
-              cg = 216;
-              cb = 88;
-            }
-
-            cr = Math.max(16, Math.min(255, cr));
-            cg = Math.max(14, Math.min(251, cg));
-            cb = Math.max(12, Math.min(244, cb));
-
-            oPx[idx] = Math.round(254 * (1 - edgeFade) + cr * edgeFade);
-            oPx[idx + 1] = Math.round(250 * (1 - edgeFade) + cg * edgeFade);
-            oPx[idx + 2] = Math.round(240 * (1 - edgeFade) + cb * edgeFade);
-            oPx[idx + 3] = Math.round(252 * edgeFade);
-          } else {
-            // Las Bestias (500+ coins): Royal Renaissance Masterpiece + Gold-Leaf Gilding
-            const r = px[idx];
-            const g = px[idx + 1];
-            const b = px[idx + 2];
-            const avg = (r + g + b) / 3;
-            // Deep chiaroscuro gallery contrast + luminous golden highlights
-            const contrast = (v) => ((v - 124) * 1.18 + 126);
-            const satBoost = 1.56;
-            const oilStroke = Math.sin(x * 0.35 + Math.cos(y * 0.12) * 2.2) * 5;
-            const royalHalo = Math.max(0, 1 - Math.abs(radialDist - 0.85) * 2.9) * 42;
-            const highlightGold = lum[i] > 192 ? (lum[i] - 192) * 0.38 : 0;
-            const isGoldLeaf = edge > 84 && lum[i] > 142 && ((x * 11 + y * 17) % 9 === 0);
-
-            let cr = contrast(avg + (r - avg) * satBoost) + 10 + royalHalo + highlightGold + oilStroke - edge * 0.52;
-            let cg = contrast(avg + (g - avg) * satBoost) + 5 + royalHalo * 0.82 + highlightGold * 0.8 + oilStroke - edge * 0.52;
-            let cb = contrast(avg + (b - avg) * satBoost) - 4 + royalHalo * 0.14 + oilStroke - edge * 0.52;
-
-            if (isGoldLeaf) {
-              cr = 255;
-              cg = 224;
-              cb = 104;
-            }
-
-            cr = Math.max(14, Math.min(255, cr));
-            cg = Math.max(12, Math.min(252, cg));
-            cb = Math.max(10, Math.min(242, cb));
-
-            oPx[idx] = Math.round(255 * (1 - edgeFade) + cr * edgeFade);
-            oPx[idx + 1] = Math.round(250 * (1 - edgeFade) + cg * edgeFade);
-            oPx[idx + 2] = Math.round(238 * (1 - edgeFade) + cb * edgeFade);
-            oPx[idx + 3] = Math.round(254 * edgeFade);
-          }
-
-          if (x % 14 === 0 && y % 14 === 0 && edgeFade > 0.35 && (edge > 45 || lum[i] < 145)) {
-            anchors.push({ nx: x / W, ny: y / H, weight: edge + (255 - lum[i]) });
-          }
-        }
-      }
-
-      oCtx.putImageData(outData, 0, 0);
-      if (tier === "big" || tier === "super_big") {
-        drawRoyalFiligreeOnCanvas(oCtx, W, H, tier === "super_big");
-      }
-      if (lineCtx && lineData) {
-        lineCtx.putImageData(lineData, 0, 0);
-      }
-
-      anchors.sort((a, b) => a.nx * 0.7 + a.ny - (b.nx * 0.7 + b.ny));
-      if (anchors.length < 12) {
-        for (let step = 0; step < 24; step++) {
-          anchors.push({
-            nx: 0.25 + ((step % 5) / 5) * 0.5,
-            ny: 0.2 + (step / 24) * 0.6,
-            weight: 100
-          });
-        }
-      }
-
-      // Radial center-outward anchors for dramatic Big / Super Big oil blooms
-      const centerAnchors = [...anchors].sort((a, b) => {
-        const da = Math.hypot(a.nx - 0.5, a.ny - 0.44);
-        const db = Math.hypot(b.nx - 0.5, b.ny - 0.44);
-        return da - db;
-      });
-
-      return { sketchCanvas: outCanvas, lineArtCanvas: lineCanvas, anchors, centerAnchors };
+      return window.MysticSketchEngine.buildProcessedSketch(
+        img,
+        tier,
+        portraitCanvas.width,
+        portraitCanvas.height
+      );
     }
 
     // -----------------------------------------------------------------------
@@ -2459,7 +2161,8 @@
       giftSketchCanvasImg,
       giftItems = [],
       lineArtCanvas = null,
-      centerAnchors = null
+      centerAnchors = null,
+      revealPath = null
     ) {
       return new Promise((resolve) => {
         if (state.activeRaf) cancelAnimationFrame(state.activeRaf);
@@ -2470,6 +2173,9 @@
         state.activeTier = meta.isGift ? "color" : "bw";
         clearPaperFlourishes();
         applyPaperTierStyle(meta);
+        if (tierCat === "medium" || tierCat === "big" || tierCat === "super_big") {
+          triggerPaperFlourish(tierCat);
+        }
         reportStatus(undefined, true);
 
         if (!state.animationPaused) {
@@ -2506,39 +2212,86 @@
         // Speed-scaled virtual timeline so moving the Drawing Speed slider updates
         // both the visual drawing speed and audio playbackRate live in sync.
         const portraitUnits = meta.portraitUnits || 5600;
+        const hasCircleFrame = Boolean(meta.isGift);
+        const frameDrawUnits = hasCircleFrame ? 780 : 0;
         const signatureUnits = 1450;
         const giftDrawUnits = hasGiftNote ? 750 : 0;
         const giftGraciasUnits = hasGiftNote ? 600 : 0;
-        const totalUnits = portraitUnits + signatureUnits + giftDrawUnits + giftGraciasUnits;
+        const frameEndUnits = portraitUnits + frameDrawUnits;
+        const signatureEndUnits = frameEndUnits + signatureUnits;
+        const giftDrawEndUnits = signatureEndUnits + giftDrawUnits;
+        const totalUnits = giftDrawEndUnits + giftGraciasUnits;
         let effectiveElapsed = 0;
         let lastFrameTime = performance.now();
         let giftSketchPhaseStarted = false;
         let giftGraciasPhaseStarted = false;
-        let flourishTriggered = false;
+        let frameCompleted = !hasCircleFrame;
 
-        const hasLineStage = Boolean(lineArtCanvas) && meta.isGift;
-        const lineStageRatio =
-          tierCat === "super_big"
-            ? 0.26
-            : tierCat === "big"
-              ? 0.3
-              : tierCat === "medium"
-                ? 0.36
-                : 0.42;
-        const gildStageRatio =
-          tierCat === "super_big" ? 0.76 : tierCat === "big" ? 0.83 : 1.0;
+        // Offscreen progressive mask canvas: wherever the hand passes, 100% of the
+        // final portrait artwork (including all category effects & circle frame)
+        // is immediately revealed with zero skipped spots and zero post-effects.
+        const revealMaskCanvas = document.createElement("canvas");
+        revealMaskCanvas.width = portraitCanvas.width;
+        revealMaskCanvas.height = portraitCanvas.height;
+        const revealMaskCtx = revealMaskCanvas.getContext("2d");
+        const activeRevealPath =
+          revealPath ||
+          window.MysticSketchEngine.buildProgressiveRevealPath(
+            portraitCanvas.width,
+            portraitCanvas.height,
+            12
+          );
+        const pathPts = activeRevealPath.points;
+        const pathCum = activeRevealPath.cumLen;
+        const pathTotalLen = activeRevealPath.totalLength;
+        let pathSegIdx = 0;
+        let lastTipX = pathPts[0].x;
+        let lastTipY = pathPts[0].y;
+        let revealCompleted = false;
 
-        function drawGoldGlint(ctx, gx, gy, radius, intensity = 0.75) {
-          ctx.save();
-          const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
-          grad.addColorStop(0, `rgba(255, 251, 235, ${intensity})`);
-          grad.addColorStop(0.35, `rgba(253, 224, 71, ${intensity * 0.7})`);
-          grad.addColorStop(1, "rgba(245, 158, 11, 0)");
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(gx, gy, radius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+        function advanceProgressiveReveal(targetDist) {
+          const clamped = Math.max(0, Math.min(pathTotalLen, targetDist));
+
+          revealMaskCtx.save();
+          revealMaskCtx.strokeStyle = "#000000";
+          revealMaskCtx.fillStyle = "#000000";
+          revealMaskCtx.shadowColor = "#000000";
+          revealMaskCtx.shadowBlur = Math.max(8, Math.round(portraitCanvas.width * 0.016));
+          revealMaskCtx.lineCap = "round";
+          revealMaskCtx.lineJoin = "round";
+          revealMaskCtx.lineWidth = activeRevealPath.strokeWidth;
+          revealMaskCtx.beginPath();
+          revealMaskCtx.moveTo(lastTipX, lastTipY);
+
+          while (pathSegIdx < pathPts.length - 2 && pathCum[pathSegIdx + 1] <= clamped) {
+            pathSegIdx += 1;
+            revealMaskCtx.lineTo(pathPts[pathSegIdx].x, pathPts[pathSegIdx].y);
+          }
+
+          const segStartDist = pathCum[pathSegIdx];
+          const segEndDist = pathCum[pathSegIdx + 1] ?? segStartDist;
+          const segLen = Math.max(0.0001, segEndDist - segStartDist);
+          const segT = Math.max(0, Math.min(1, (clamped - segStartDist) / segLen));
+          const p0 = pathPts[pathSegIdx];
+          const p1 = pathPts[Math.min(pathPts.length - 1, pathSegIdx + 1)];
+          const tipX = p0.x + (p1.x - p0.x) * segT;
+          const tipY = p0.y + (p1.y - p0.y) * segT;
+
+          revealMaskCtx.lineTo(tipX, tipY);
+          revealMaskCtx.stroke();
+          revealMaskCtx.restore();
+
+          lastTipX = tipX;
+          lastTipY = tipY;
+
+          portraitCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+          portraitCtx.globalCompositeOperation = "source-over";
+          portraitCtx.drawImage(revealMaskCanvas, 0, 0);
+          portraitCtx.globalCompositeOperation = "source-in";
+          portraitCtx.drawImage(sketchCanvas, 0, 0);
+          portraitCtx.globalCompositeOperation = "source-over";
+
+          return { x: tipX, y: tipY };
         }
 
         function frame(now) {
@@ -2553,151 +2306,69 @@
           effectiveElapsed += rawDt * getEffectiveDrawSpeed();
           const elapsed = effectiveElapsed;
 
+          function renderFinalPortraitWithFrame(frameProg = 1) {
+            portraitCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+            portraitCtx.drawImage(sketchCanvas, 0, 0);
+            if (hasCircleFrame) {
+              window.MysticSketchEngine.drawPortraitCircleFrame(
+                portraitCtx,
+                portraitCanvas.width,
+                portraitCanvas.height,
+                tierCat,
+                frameProg
+              );
+            }
+          }
+
           if (elapsed < portraitUnits) {
             const progress = Math.max(0, Math.min(1, elapsed / portraitUnits));
-            const diagAnchors =
-              Array.isArray(anchors) && anchors.length > 0
-                ? anchors
-                : [{ nx: 0.5, ny: 0.5, weight: 100 }];
-            const radialAnchors =
-              Array.isArray(centerAnchors) && centerAnchors.length > 0
-                ? centerAnchors
-                : diagAnchors;
-
-            let strokeNx = 0.5;
-            let strokeNy = 0.5;
-            let tilt = 0;
-
-            if (hasLineStage && progress < lineStageRatio) {
-              // STAGE 1: Crisp ink / sepia underdrawing pass
-              const stageP = progress / lineStageRatio;
-              const activeSet =
-                tierCat === "super_big" || tierCat === "big" ? radialAnchors : diagAnchors;
-              const anchorIdx = Math.max(
-                0,
-                Math.min(activeSet.length - 1, Math.floor(stageP * activeSet.length))
-              );
-              const anchor = activeSet[anchorIdx] || { nx: 0.5, ny: 0.5 };
-              const flickPhase = elapsed * 0.072;
-              const flickAmp = 0.032;
-              strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
-              strokeNy = Math.max(0.08, Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.4) * flickAmp * 0.8));
-
-              const lineRadius = 30 + (1 - stageP) * 12;
-              const cx = strokeNx * portraitCanvas.width;
-              const cy = strokeNy * portraitCanvas.height;
-
-              portraitCtx.save();
-              portraitCtx.beginPath();
-              portraitCtx.arc(cx, cy, lineRadius, 0, Math.PI * 2);
-              portraitCtx.clip();
-              portraitCtx.drawImage(lineArtCanvas, 0, 0);
-              portraitCtx.restore();
-
-              tilt = Math.sin(flickPhase * 0.6) * 4.2;
-            } else if (hasLineStage && progress < gildStageRatio) {
-              // STAGE 2: Lush watercolor / colored-pencil / painterly oil color fill pass
-              const stageP = (progress - lineStageRatio) / Math.max(0.01, gildStageRatio - lineStageRatio);
-              const useRadial = tierCat === "super_big" || tierCat === "big";
-              const activeSet = useRadial ? radialAnchors : diagAnchors;
-              const anchorIdx = Math.max(
-                0,
-                Math.min(activeSet.length - 1, Math.floor(stageP * activeSet.length))
-              );
-              const anchor = activeSet[anchorIdx] || { nx: 0.5, ny: 0.5 };
-
-              const flickPhase = elapsed * (useRadial ? 0.052 : 0.06);
-              const flickAmp = (1 - stageP * 0.3) * (useRadial ? 0.055 : 0.048);
-              strokeNx = Math.max(0.06, Math.min(0.94, anchor.nx + Math.cos(flickPhase) * flickAmp));
-              strokeNy = Math.max(0.06, Math.min(0.94, anchor.ny + Math.sin(flickPhase * 1.3) * flickAmp * 0.85));
-
-              const brushRadius = (useRadial ? 44 : 40) + (1 - stageP) * 20;
-              const cx = strokeNx * portraitCanvas.width;
-              const cy = strokeNy * portraitCanvas.height;
-
-              portraitCtx.save();
-              portraitCtx.beginPath();
-              portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
-              portraitCtx.clip();
-              portraitCtx.drawImage(sketchCanvas, 0, 0);
-              portraitCtx.restore();
-
-              if (stageP > 0.84) {
-                portraitCtx.globalAlpha = (stageP - 0.84) / 0.16;
-                portraitCtx.drawImage(sketchCanvas, 0, 0);
-                portraitCtx.globalAlpha = 1;
-              }
-
-              tilt = Math.sin(flickPhase * 0.5) * 3.8;
-            } else if (hasLineStage && gildStageRatio < 1.0) {
-              // STAGE 3 (Super Tuanis & Las Bestias): Gold-Leaf Gilding & Royal Halo Pass
-              if (!flourishTriggered) {
-                flourishTriggered = true;
-                triggerPaperFlourish(tierCat);
-              }
-              const stageP = (progress - gildStageRatio) / Math.max(0.01, 1 - gildStageRatio);
-              const angle = -Math.PI * 0.5 + stageP * Math.PI * (tierCat === "super_big" ? 2.6 : 2.1);
-              strokeNx = 0.5 + Math.cos(angle) * 0.42;
-              strokeNy = 0.48 + Math.sin(angle) * 0.43;
-
-              portraitCtx.drawImage(sketchCanvas, 0, 0);
-              const gx = strokeNx * portraitCanvas.width;
-              const gy = strokeNy * portraitCanvas.height;
-              drawGoldGlint(portraitCtx, gx, gy, tierCat === "super_big" ? 24 : 18, 0.82);
-
-              tilt = Math.cos(angle) * 4.5;
-            } else {
-              // Baseline Viewer (B&W): Single-pass graphite sketch
-              const anchorIdx = Math.max(
-                0,
-                Math.min(diagAnchors.length - 1, Math.floor(progress * diagAnchors.length))
-              );
-              const anchor = diagAnchors[anchorIdx] || { nx: 0.5, ny: 0.5, weight: 100 };
-
-              const flickPhase = elapsed * 0.055;
-              const flickAmp = (1 - progress * 0.35) * 0.045;
-              strokeNx = Math.max(0.08, Math.min(0.92, anchor.nx + Math.cos(flickPhase) * flickAmp));
-              strokeNy = Math.max(
-                0.08,
-                Math.min(0.92, anchor.ny + Math.sin(flickPhase * 1.35) * flickAmp * 0.85)
-              );
-
-              const brushRadius = 38 + (1 - progress) * 18;
-              const cx = strokeNx * portraitCanvas.width;
-              const cy = strokeNy * portraitCanvas.height;
-
-              portraitCtx.save();
-              portraitCtx.beginPath();
-              portraitCtx.arc(cx, cy, brushRadius, 0, Math.PI * 2);
-              portraitCtx.clip();
-              portraitCtx.drawImage(sketchCanvas, 0, 0);
-              portraitCtx.restore();
-
-              if (progress > 0.88) {
-                portraitCtx.globalAlpha = (progress - 0.88) / 0.12;
-                portraitCtx.drawImage(sketchCanvas, 0, 0);
-                portraitCtx.globalAlpha = 1;
-              }
-
-              tilt = Math.sin(flickPhase * 0.5) * 3.5;
-            }
+            const tip = advanceProgressiveReveal(progress * pathTotalLen);
+            const strokeNx = tip.x / portraitCanvas.width;
+            const strokeNy = tip.y / portraitCanvas.height;
+            const tilt = Math.sin(elapsed * 0.028) * 3.8;
 
             const stagePt = getStageCoordinatesForNormalized(strokeNx, strokeNy, portraitCanvas);
             moveHandToStagePoint(stagePt.x, stagePt.y, tilt, "drawing");
 
             state.activeRaf = requestAnimationFrame(frame);
-          } else if (elapsed < portraitUnits + signatureUnits) {
+          } else if (hasCircleFrame && elapsed < frameEndUnits) {
+            if (!revealCompleted) {
+              revealCompleted = true;
+              advanceProgressiveReveal(pathTotalLen);
+            }
+            const frameProg = Math.max(0, Math.min(1, (elapsed - portraitUnits) / frameDrawUnits));
+            renderFinalPortraitWithFrame(frameProg);
+
+            const { cx, cy, radius } = window.MysticSketchEngine.getPortraitCircleMetrics(
+              portraitCanvas.width,
+              portraitCanvas.height
+            );
+            const angle = -Math.PI * 0.5 + Math.PI * 2 * frameProg;
+            const fx = cx + Math.cos(angle) * radius;
+            const fy = cy + Math.sin(angle) * radius;
+            const stagePt = getStageCoordinatesForNormalized(
+              fx / portraitCanvas.width,
+              fy / portraitCanvas.height,
+              portraitCanvas
+            );
+            moveHandToStagePoint(stagePt.x, stagePt.y, Math.cos(angle) * 4, "drawing");
+
+            state.activeRaf = requestAnimationFrame(frame);
+          } else if (elapsed < signatureEndUnits) {
             if (state.animationPhase !== "writingName") {
               state.animationPhase = "writingName";
-              startWritingSound();
-              if (!flourishTriggered && (tierCat === "medium" || tierCat === "big" || tierCat === "super_big")) {
-                flourishTriggered = true;
-                triggerPaperFlourish(tierCat);
+              if (!revealCompleted) {
+                revealCompleted = true;
+                advanceProgressiveReveal(pathTotalLen);
               }
+              if (hasCircleFrame && !frameCompleted) {
+                frameCompleted = true;
+                renderFinalPortraitWithFrame(1);
+              }
+              startWritingSound();
             }
-            portraitCtx.drawImage(sketchCanvas, 0, 0);
 
-            const sigProgress = Math.min(1, (elapsed - portraitUnits) / signatureUnits);
+            const sigProgress = Math.min(1, (elapsed - frameEndUnits) / signatureUnits);
             const maskRect = signatureRevealMask.getBoundingClientRect();
             const textRect = signatureText.getBoundingClientRect();
             const stageRect = stageContainer.getBoundingClientRect();
@@ -2716,16 +2387,23 @@
             moveHandToStagePoint(handX, handY, tilt, "writingName");
 
             state.activeRaf = requestAnimationFrame(frame);
-          } else if (hasGiftNote && elapsed < portraitUnits + signatureUnits + giftDrawUnits) {
+          } else if (hasGiftNote && elapsed < giftDrawEndUnits) {
             if (!giftSketchPhaseStarted) {
               giftSketchPhaseStarted = true;
               state.animationPhase = "drawing";
+              if (!revealCompleted) {
+                revealCompleted = true;
+                advanceProgressiveReveal(pathTotalLen);
+              }
+              if (hasCircleFrame && !frameCompleted) {
+                frameCompleted = true;
+                renderFinalPortraitWithFrame(1);
+              }
               startDrawingSound();
-              portraitCtx.drawImage(sketchCanvas, 0, 0);
               signatureRevealMask.style.clipPath = "inset(0 0% 0 0)";
             }
 
-            const gProg = Math.min(1, (elapsed - portraitUnits - signatureUnits) / giftDrawUnits);
+            const gProg = Math.min(1, (elapsed - signatureEndUnits) / giftDrawUnits);
             const angle = gProg * Math.PI * 6;
             const radius = 0.28 * (1 - gProg * 0.45);
             const gNx = Math.max(0.12, Math.min(0.88, 0.5 + Math.cos(angle) * radius));
@@ -2759,6 +2437,7 @@
               giftGraciasPhaseStarted = true;
               state.animationPhase = "writingName";
               startWritingSound();
+              giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
               giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
               if (hasGiftTally && giftTallyList) {
                 giftTallyList.classList.add("visible");
@@ -2767,7 +2446,7 @@
 
             const tProg = Math.min(
               1,
-              (elapsed - portraitUnits - signatureUnits - giftDrawUnits) / giftGraciasUnits
+              (elapsed - giftDrawEndUnits) / giftGraciasUnits
             );
             const maskRect = giftGraciasMask.getBoundingClientRect();
             const textRect = giftGraciasText.getBoundingClientRect();
@@ -2787,9 +2466,17 @@
 
             state.activeRaf = requestAnimationFrame(frame);
           } else {
-            portraitCtx.drawImage(sketchCanvas, 0, 0);
+            if (!revealCompleted) {
+              revealCompleted = true;
+              advanceProgressiveReveal(pathTotalLen);
+            }
+            if (hasCircleFrame && !frameCompleted) {
+              frameCompleted = true;
+              renderFinalPortraitWithFrame(1);
+            }
             signatureRevealMask.style.clipPath = "inset(0 0% 0 0)";
             if (hasGiftNote) {
+              giftSketchCtx.clearRect(0, 0, giftSketchCanvas.width, giftSketchCanvas.height);
               giftSketchCtx.drawImage(giftSketchCanvasImg, 0, 0);
               if (hasGiftTally && giftTallyList) {
                 giftTallyList.classList.add("visible");
@@ -2876,10 +2563,8 @@
 
             reportStatus(t("status.drawing", { name: job.name, tier: tierMeta.label }), true);
             const img = await loadImageSafe(job.avatar);
-            const { sketchCanvas, lineArtCanvas, anchors, centerAnchors } = buildProcessedSketch(
-              img,
-              tierMeta.category
-            );
+            const { sketchCanvas, lineArtCanvas, anchors, centerAnchors, revealPath } =
+              buildProcessedSketch(img, tierMeta.category);
             let giftSketchImg = null;
             if (tierMeta.isGift) {
               const loadedGift = await loadImageSafe(
@@ -2896,7 +2581,8 @@
               giftSketchImg,
               job.gifts || [],
               lineArtCanvas,
-              centerAnchors
+              centerAnchors,
+              revealPath
             );
 
             if (tierMeta.isGift && tierMeta.holdMs > 0) {
@@ -2912,11 +2598,11 @@
               await waitPausable(restDelayMs);
             }
 
-            // When the queue is empty after a finished drawing's hold time expires,
-            // remove the finished sheet and bring in a clean blank sheet instead of
-            // leaving the last portrait on screen indefinitely.
-            if (state.queue.length === 0 && !state.animationPaused) {
-              await swapPaperSheet({ markBlank: true });
+            // Keep the last drawn portrait (viewer or gifter/VIP) visible on the
+            // paper sheet when the queue empties until the next drawing arrives.
+            if (tierMeta.isGift && state.queue.length === 0 && !state.animationPaused) {
+              stopTierFanfareAudio();
+              hideShoutoutCaption(true);
             }
           } catch (jobErr) {
             console.error("[OVERLAY] Error drawing portrait:", jobErr);
