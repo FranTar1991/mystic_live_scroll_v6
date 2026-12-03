@@ -87,6 +87,19 @@
       </button>
 
       <button
+        id="tab-btn-livefx"
+        class="studio-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-panel-livefx"
+        data-tab="livefx"
+      >
+        <span class="tab-icon" aria-hidden="true">⚡</span>
+        <span data-i18n="tabs.livefx">LiveFX Camera &amp; FX</span>
+      </button>
+
+      <button
         id="tab-btn-monitor"
         class="studio-tab"
         type="button"
@@ -429,15 +442,16 @@
             <div class="sim-actions" style="margin-top: 4px;">
               <button id="simulate-burst-btn" class="secondary-btn full" type="button" data-i18n="s3.simBurst">Simulate Live Queue (Viewer + Supporters + Super VIPs)</button>
               <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
-                <select id="simulate-five-type" style="flex:1;">
+                <select id="simulate-five-type" style="flex:1.6;">
                   <option value="all_tiers" data-i18n="s3.simFive.all_tiers">All 5 Tiers (Viewer → Legends)</option>
-                  <option value="viewer" data-i18n="s3.simFive.viewer">5 Viewers · B&amp;W (0)</option>
-                  <option value="small" data-i18n="s3.simFive.small">5 Supporters (1–19)</option>
-                  <option value="medium" data-i18n="s3.simFive.medium">5 VIPs (20–99)</option>
-                  <option value="big" data-i18n="s3.simFive.big">5 Super VIPs (100–499)</option>
-                  <option value="super_big" data-i18n="s3.simFive.super_big">5 Legends (500+)</option>
+                  <option value="viewer" data-i18n="s3.simFive.viewer">Viewers · B&amp;W (0)</option>
+                  <option value="small" data-i18n="s3.simFive.small">Supporters (1–19)</option>
+                  <option value="medium" data-i18n="s3.simFive.medium">VIPs (20–99)</option>
+                  <option value="big" data-i18n="s3.simFive.big">Super VIPs (100–499)</option>
+                  <option value="super_big" data-i18n="s3.simFive.super_big">Legends (500+)</option>
                 </select>
-                <button id="simulate-five-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.addFive">Add 5 People</button>
+                <input id="simulate-batch-count" type="number" min="1" max="50" value="5" style="width:74px;text-align:center;" title="Number of users to send (1–50)" data-i18n-title="s3.batchCountTitle">
+                <button id="simulate-five-btn" class="secondary-btn" type="button" style="flex:1;">Add 5 Users</button>
               </div>
               <div class="inline-buttons" style="display:flex;gap:8px;width:100%;">
                 <button id="simulate-like-btn" class="secondary-btn" type="button" style="flex:1;" data-i18n="s3.simLikes">+15 Likes (+30)</button>
@@ -474,7 +488,20 @@
     </section>
 
     <!-- =====================================================================
-         TAB 5: LIVE DATA & FEED (Queue/Pause Controls + Joins/Gifters + Event Feed)
+         TAB 5: LIVEFX CAMERA & FX (Embedded LiveFX v0.22.1 Control Suite)
+         ===================================================================== -->
+    <section id="tab-panel-livefx" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-livefx" data-tab-panel="livefx" hidden>
+      <div class="livefx-frame-shell">
+        <iframe
+          id="livefx-control-frame"
+          src="/livefx/control.html"
+          title="LiveFX Control Panel"
+        ></iframe>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 6: LIVE DATA & FEED (Queue/Pause Controls + Joins/Gifters + Event Feed)
          ===================================================================== -->
     <section id="tab-panel-monitor" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-monitor" data-tab-panel="monitor" hidden>
       <!-- Subcategory 5A: Live Queue & Playback Controls -->

@@ -274,6 +274,24 @@ body {
   gap: 18px;
 }
 
+.livefx-frame-shell {
+  width: 100%;
+  height: calc(100vh - 185px);
+  min-height: 620px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #383044;
+  background: #0d101b;
+  box-shadow: 0 12px 30px #0004;
+}
+
+#livefx-control-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
 @media (max-width: 920px) {
   .panel-grid.two-col {
     grid-template-columns: 1fr;

@@ -1,0 +1,154 @@
+/* =========================================================================
+   Party ("Fiesta") Effect — Real Segmented Black Background, Soft Realistic
+   Gradient Light Source (Sudden On/Off + Left-Right Glide), Zoom & Rotation
+   ========================================================================= */
+
+/* Hide center text and floating symbols */
+.effect-party .effect-overlay-title,
+.effect-party .effect-particles {
+  display: none !important;
+}
+
+/* Keep the camera feed natural while animating randomized zoom-ins/outs & rotation */
+.output-screen.portrait-output.theme-party .camera-feed {
+  filter: none;
+  transform:
+    rotate(var(--party-rot, 0deg))
+    scaleX(var(--camera-mirror, -1))
+    scale(calc(var(--camera-zoom, 1) * var(--party-scale, 1.08)));
+  transition: transform var(--party-ms, 600ms) cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  will-change: transform;
+}
+
+/* Transparent overlay shell (no dark filter over the person) */
+.effect-party {
+  background: transparent;
+  animation: effect-overlay-in 0.2s ease-out both;
+}
+
+/* Soft, realistic gradient light source gliding left <-> right and popping on/off suddenly */
+.effect-party .party-beams {
+  position: absolute;
+  inset: -20%;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 58% 68% at 50% 24%,
+    rgba(255, 48, 170, 0.34) 0%,
+    rgba(139, 92, 246, 0.18) 36%,
+    rgba(0, 212, 255, 0.08) 58%,
+    transparent 76%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation:
+    party-gradient-glide 4.2s ease-in-out infinite alternate,
+    party-light-pop 2.1s linear infinite,
+    party-hue-cycle 4.6s linear infinite;
+}
+
+/* No extra camera frame layer — party stage background lives on the full 9:16 scene */
+.effect-party::before {
+  display: none;
+}
+
+/* Subtle soft-gradient club flash on the face that appears & disappears suddenly */
+.effect-party::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 54% 58% at 50% 42%,
+    rgba(255, 244, 255, 0.26) 0%,
+    rgba(0, 224, 255, 0.14) 34%,
+    transparent 68%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation:
+    party-face-flash 1.4s linear infinite,
+    party-hue-cycle 3.8s linear infinite;
+}
+
+@keyframes party-hue-cycle {
+  0% {
+    filter: hue-rotate(0deg);
+  }
+  100% {
+    filter: hue-rotate(360deg);
+  }
+}
+
+@keyframes party-gradient-glide {
+  0% {
+    transform: translate3d(-26%, -4%, 0);
+  }
+  100% {
+    transform: translate3d(26%, 4%, 0);
+  }
+}
+
+/* Sudden on/off club spotlight appearances */
+@keyframes party-light-pop {
+  0%, 14% {
+    opacity: 0;
+  }
+  15%, 42% {
+    opacity: 0.92;
+  }
+  43%, 58% {
+    opacity: 0;
+  }
+  59%, 82% {
+    opacity: 0.85;
+  }
+  83%, 100% {
+    opacity: 0;
+  }
+}
+
+/* Sudden subtle face flash on the beat */
+@keyframes party-face-flash {
+  0%, 10% {
+    opacity: 0;
+  }
+  11%, 19% {
+    opacity: 0.85;
+  }
+  20%, 53% {
+    opacity: 0;
+  }
+  54%, 63% {
+    opacity: 0.92;
+  }
+  64%, 100% {
+    opacity: 0;
+  }
+}
+
+/* Rotate BEFORE mirror so camera and un-mirrored face overlays rotate in the exact same direction */
+@keyframes party-camera-groove {
+  0% {
+    transform: rotate(0deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.1));
+  }
+  18% {
+    transform: rotate(5.8deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.28));
+  }
+  36% {
+    transform: rotate(-2.4deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.08));
+  }
+  54% {
+    transform: rotate(-6.2deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.32));
+  }
+  74% {
+    transform: rotate(3.2deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.09));
+  }
+  88% {
+    transform: rotate(4.8deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.22));
+  }
+  100% {
+    transform: rotate(0deg) scaleX(var(--camera-mirror, -1)) scale(calc(var(--camera-zoom, 1) * 1.1));
+  }
+}

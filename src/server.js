@@ -8,6 +8,7 @@ const {
   cleanName,
   extractAvatarUrl
 } = require("./tiktok-connector");
+const { createLiveFxBackend } = require("./livefx-backend");
 
 const LEADERBOARD_MAX_ENTRIES = 10;
 const LEADERBOARD_RESET_MS = 3 * 60 * 1000;
@@ -60,6 +61,7 @@ const DEFAULT_OVERLAY_CONFIG = {
   handAdj: { dx: 61, dy: 20, scale: 1.09, rot: 7 },
   writingNameHandPosition: { dx: 10, dy: 11, scale: 1.09, rot: 7 },
   captionBox: { x: 35.2, y: 81.6, width: 63, scale: 1.0 },
+  vipCaptionBox: { x: 14, y: 10.5, width: 72, scale: 0.86 },
   captionEditMode: false,
   flagBubblesEnabled: true,
   customBackgroundUrl: null,
@@ -423,6 +425,7 @@ function createMysticServer(options = {}) {
     recordLog(event);
     io.emit("live:event", event);
     io.emit("state:update", publicState());
+    if (livefx) livefx.forwardMysticEvent(type, payload);
   }
 
   function handleEvent(type, data = {}) {
@@ -614,7 +617,8 @@ function createMysticServer(options = {}) {
       ...overlayConfig,
       handAdj: { ...overlayConfig.handAdj },
       writingNameHandPosition: { ...overlayConfig.writingNameHandPosition },
-      captionBox: { ...overlayConfig.captionBox }
+      captionBox: { ...overlayConfig.captionBox },
+      vipCaptionBox: { ...overlayConfig.vipCaptionBox }
     };
 
     if (patch.language !== undefined) {
@@ -657,6 +661,10 @@ function createMysticServer(options = {}) {
 
     if (patch.captionBox !== undefined) {
       next.captionBox = sanitizeCaptionBox(patch.captionBox, next.captionBox);
+    }
+
+    if (patch.vipCaptionBox !== undefined) {
+      next.vipCaptionBox = sanitizeCaptionBox(patch.vipCaptionBox, next.vipCaptionBox);
     }
 
     if (patch.captionEditMode !== undefined) {
@@ -754,15 +762,20 @@ function createMysticServer(options = {}) {
     emitSystemMessage("Session data was reset.");
   }
 
+  let livefx = null;
+
   const tiktok = new TikTokConnectorManager({
     onEvent: (type, data) => handleEvent(type, data),
     onStatusChange: (status) => {
       io.emit("tiktok:status", status);
+      if (livefx) livefx.notifyTikTokStatus();
     },
     onSystemMessage: (message) => {
       emitSystemMessage(message);
     }
   });
+
+  livefx = createLiveFxBackend({ io, tiktok });
 
   // ----------------------------------------
   // EXPRESS MIDDLEWARE & ROUTES
@@ -867,6 +880,7 @@ function createMysticServer(options = {}) {
   let preferredSignApiKey = undefined;
 
   io.on("connection", (socket) => {
+    livefx.attachSocketHandlers(socket);
     socket.emit("state:update", publicState());
     socket.emit("tiktok:status", tiktok.getStatus());
     socket.emit("events:history", state.eventLog);
@@ -1008,6 +1022,7 @@ function createMysticServer(options = {}) {
       clearTimeout(leaderboardResetTimer);
       leaderboardResetTimer = null;
     }
+    livefx.dispose();
     await tiktok.disconnect({ silent: true });
     io.close();
     if (server.listening) {

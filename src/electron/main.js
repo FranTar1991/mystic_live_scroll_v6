@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeImage, powerSaveBlocker, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeImage, powerSaveBlocker, screen, session } = require("electron");
 const { spawn } = require("node:child_process");
 const { createServer } = require("node:http");
 const { timingSafeEqual } = require("node:crypto");
@@ -146,6 +146,18 @@ if (isOverlayProcess) {
   }
 
   app.whenReady().then(() => {
+    // Allow camera/media access for the embedded LiveFX camera view inside the 9:16 Overlay.
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+      if (permission === "media" || permission === "camera" || permission === "microphone") {
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+      return permission === "media" || permission === "camera" || permission === "microphone";
+    });
+
     overlayIcon = loadAppIcon("icon-overlay.png");
     applyMacDockIcon(overlayIcon);
     overlayPowerSaveId = powerSaveBlocker.start("prevent-app-suspension");

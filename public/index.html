@@ -7,11 +7,13 @@
   <link rel="icon" type="image/svg+xml" href="/assets/icon-overlay.svg">
   <link rel="icon" type="image/png" href="/assets/icon-overlay.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="battle-mode.css">
 </head>
 <body class="overlay-page">
   <div id="stage-container" aria-label="Portrait drawing overlay stage">
     <!-- Layer 1: Photographic artist workspace background -->
     <img id="desk-photo-bg" src="/assets/desk-bg.jpg" alt="" />
+    <img id="party-scene-bg" src="/assets/party-bg.jpg" alt="" aria-hidden="true" />
     <canvas id="desk-bg-canvas" width="540" height="960" aria-hidden="true"></canvas>
     <div id="desk-shimmer" aria-hidden="true"></div>
 
@@ -20,6 +22,19 @@
 
     <!-- Layer 1.5: Top Recent Gifters Stack (up to 5, stays 2 minutes each) -->
     <div id="top-gifters-rack" aria-label="Recent gifters"></div>
+
+    <!-- Layer 1.8: Embedded LiveFX Camera & Effects Pane (visible only in Battle Mode, hidden during VIP Spotlight) -->
+    <div id="livefx-camera-pane" aria-label="LiveFX camera view">
+      <iframe
+        id="livefx-output-frame"
+        src="/livefx/output.html"
+        title="LiveFX Camera Output"
+        allow="camera; microphone; autoplay"
+      ></iframe>
+    </div>
+
+    <!-- Layer 1.85: Discreet Pinned Quick-Effects Dock (directly below camera in Battle Mode only) -->
+    <div id="battle-quick-effects" aria-label="Quick effects"></div>
 
     <!-- Layer 2: Animated Ivory Paper Sheet -->
     <div id="paper-sheet">
@@ -143,6 +158,10 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="i18n.js"></script>
+  <script src="overlay-modes.js"></script>
+  <script src="overlay-quick-effects.js"></script>
+  <script src="overlay-genkidama-sync.js"></script>
+  <script src="overlay-party-sync.js"></script>
   <script src="overlay.js"></script>
 </body>
 </html>

@@ -31,6 +31,23 @@ This file is the living working guide for AI agents and human contributors. Read
 
 ---
 
+## Architecture & engineering standards (Clean Architecture & SOLID)
+
+**All changes to this codebase MUST follow Clean Architecture and SOLID principles** so every subsystem stays modular, testable, and easy to maintain:
+
+- **Clean Architecture layer boundaries:**
+  - **Domain** (pure data, catalogs, rules, classifiers, state machines — e.g., `src/livefx/catalog.js`, `src/livefx/audio-pattern-detector.js`): zero I/O, zero Electron/Socket.IO/DOM dependencies.
+  - **Application / Use Cases** (coordinators & composition roots — e.g., `src/livefx-backend.js`): orchestrates domain logic via narrow injected abstractions; delegates I/O to infrastructure adapters.
+  - **Infrastructure / Adapters** (file persistence, subprocesses, TTS, Socket.IO, DOM/Web Audio services — e.g., `src/livefx/settings-store.js`, `src/livefx/microphone-service.js`, `src/livefx/neural-tts.js`, `src/livefx/event-mapper.js`, `public/livefx/services/*`, `public/overlay-modes.js`, `public/overlay-quick-effects.js`): isolate side effects behind small, focused modules.
+- **SOLID principles:**
+  - **Single Responsibility (SRP):** Keep each module and controller focused on one reason to change; extract new features (such as overlay docks, camera supervision, or audio detectors) into dedicated modules rather than bloating monolithic files.
+  - **Open/Closed (OCP):** Prefer data-driven catalogs and handler tables (e.g., `EFFECT_DEFINITIONS`, `DETECTION_RULES`, `rpcHandlers`) so new effects, rules, or actions can be added without rewriting core dispatch logic.
+  - **Liskov Substitution (LSP):** Keep adapter contracts consistent and interchangeable (e.g., native macOS mic helper and Web Audio voice detector both produce normalized detections).
+  - **Interface Segregation (ISP):** Expose narrow, purpose-built bridges (`window.mysticDesktop`, `window.livefx`, module factories) rather than leaking raw internals.
+  - **Dependency Inversion (DIP):** Inject dependencies (`settingsStore`, `microphoneServiceFactory`, `ttsSynthesizer`, `socket`, DOM containers) into factories so components can be unit- and integration-tested in isolation.
+
+---
+
 ## Current implementation — verified from this repository
 
 - **Launcher scripts:**
@@ -136,6 +153,19 @@ When modifying this project, verify:
 
 ## Change log
 
+- **v6.3.19 (2026-12-02):**
+  - Cleaned up unnecessary/duplicate buttons inside the embedded LiveFX Control Panel (`public/livefx/assets/control-ZKx8OMUg.js`, `public/livefx/bridge.js`, `src/livefx-backend.js`, `src/server.js`): removed the duplicate TikTok LIVE connector card (`@username`, `Connect`, `Disconnect`), removed the non-functional `Quit` and `Choose Attack Video…` buttons, renamed the `TikTok & Audio` tab to `Comment Audio (TTS)`, and wired real-time read-only `tiktok:status` syncing so LiveFX shares Mystic's single EulerStream-powered TikTok LIVE connection and event stream (`join`, `chat`, `like`, `gift`).
+  - Wired the Overlay's **Battle Mode** toggle (`public/overlay-modes.js`) to automatically start the LiveFX session (`session:start`) when switched ON and stop it (`session:stop`) when switched OFF, syncing `session:status-changed` across `src/livefx-backend.js`, `public/livefx/bridge.js`, `public/livefx/assets/control-ZKx8OMUg.js`, and `public/livefx/assets/output-DE6it2ir.js`.
+  - Stabilized the LiveFX camera stream across full-screen VIP Spotlight transitions: kept `#livefx-camera-pane` compositor-active (`opacity: 0.01`) behind opaque `#desk-photo-bg` in `public/battle-mode.css` so Chromium never suspends the live `<video>` stream, and added a 2s camera health watchdog + automatic backoff reconnection + `livefx:ensure-camera` resume hook in `public/livefx/assets/output-DE6it2ir.js`.
+  - Kept all LiveFX detections (**Voice**, **Facial**, and **Gesture**) always ON (`{ voice: true, facial: true, gesture: true }`) in `src/livefx-backend.js`, `public/livefx/assets/control-ZKx8OMUg.js`, and `public/livefx/assets/output-DE6it2ir.js`; added a built-in Web Audio sustained-yell & hand-clap detector fallback (`public/livefx/services/voice-pattern-detector.js`), synced all 9 detection rules across Effects & Detections tabs, fixed **Evil Transformation** (`demon-transformation`) hand-over-mouth occlusion tracking with a 3s cached mouth anchor, and initialized `EffectAudioEngine` on mount in `control-ZKx8OMUg.js`.
+  - Refactored the LiveFX integration following Clean Architecture & SOLID principles: decomposed monolithic `src/livefx-backend.js` into single-responsibility modules under `src/livefx/` (`catalog.js`, `audio-pattern-detector.js`, `settings-store.js`, `microphone-service.js`, `neural-tts.js`, `event-mapper.js`) composed via dependency injection in `src/livefx-backend.js`, and extracted frontend camera supervision & Web Audio voice detection into `public/livefx/services/camera-supervisor.js` and `public/livefx/services/voice-pattern-detector.js`.
+  - Added **Pinned Scene Quick-Effects** for Battle Mode: added a `+ Scene` / `On Scene ✓` toggle button to every effect card in the LiveFX Control Panel (`public/livefx/assets/control-ZKx8OMUg.js`), persisted pinned effect IDs in `livefx-pinned-effects.json` (`src/livefx/settings-store.js`, `src/livefx-backend.js`, `public/livefx/bridge.js`), and created `public/overlay-quick-effects.js` (`#battle-quick-effects` in `public/index.html` & `public/battle-mode.css`) to render discreet, low-opacity muted icons directly below the LiveFX camera in Battle Mode (automatically hidden in Normal Mode and VIP Spotlight).
+  - Documented permanent **Clean Architecture & SOLID** engineering standards in `AGENTS.md`.
+- **v6.3.18 (2026-12-02):**
+  - Integrated **LiveFX v0.22.1** directly into Mystic Live Scroll without opening a separate window: copied LiveFX's built renderer (`public/livefx/`), assets, and compiled macOS AVFoundation microphone helper (`native/build/LiveFXMicrophoneHelper.app`), added `src/livefx-backend.js` + `public/livefx/bridge.js` over Socket.IO (bridging all 13 effects, Super Saiyan/Genkidama/Demon/Happy/Sad, Voice/Facial/Gesture detection, Neural TTS, Head Viewer, and sharing Mystic's TikTok LIVE events).
+  - Embedded `#livefx-camera-pane` (`/livefx/output.html`) inside the 9:16 Overlay (`public/index.html`, `public/style.css`): hidden in Normal Mode, displayed on the **left 50% half** side-by-side with the **right 50% drawing canvas** when **Battle Mode** is active, and automatically hidden whenever **VIP Spotlight** (`medium` / `big` / `super_big`) takes over the full 9:16 screen with a smooth FLIP camera zoom-in/zoom-out.
+  - Added the **⚡ LiveFX Camera & FX** tab (`#tab-btn-livefx` / `#tab-panel-livefx`) to the Control Panel (`public/control.html`, `public/control.css`, `public/control.js`, `public/i18n.js`) and enabled Electron camera/media permissions in `src/electron/main.js`.
+  - Upgraded **VIPs / Los Tuanis (`medium`)** visual styling (copper-amber frame, badge, signature ink, 3 glints) and enlarged the **Los Patrones / Legends (`super_big`)** crown seal (`54×54px`), shout-out crown, and podium crown.
 - **v6.3.17 (2026-12-02):**
   - Added full **English / Spanish (`EN` / `ES`) localization** via shared `public/i18n.js` (`window.MysticI18n`), with a segmented `EN | ES` toggle in the Control Panel header (`public/control.html`, `public/control.css`, `public/control.js`).
   - Language selection persists in `localStorage` (`mystic.language` + calibration store) and syncs live to the 9:16 Overlay via `overlayConfig.language` (`src/server.js`), translating all Control Panel controls, simulator options, tables, event logs, overlay badges, tier labels, shout-out banners, thank-you notes, leaderboard labels, and quick controls in real time.

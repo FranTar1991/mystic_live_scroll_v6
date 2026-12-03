@@ -1,0 +1,593 @@
+/* =========================================================================
+   Battle Mode, Quick Controls, Embedded LiveFX Camera & VIP Spotlight
+   Modular stylesheet loaded after style.css in public/index.html
+   ========================================================================= */
+
+/* -------------------------------------------------------------------------
+   Layer 7: Subtle Lower-Left Quick Controls (Battle, Pause, TikTok Connect)
+   ------------------------------------------------------------------------- */
+#overlay-quick-controls {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.overlay-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 248, 235, 0.16);
+  background: rgba(16, 11, 8, 0.48);
+  color: rgba(254, 243, 199, 0.74);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.34;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, transform 0.16s ease, color 0.22s ease;
+}
+
+#overlay-quick-controls:hover .overlay-quick-btn,
+.overlay-quick-btn:focus-visible {
+  opacity: 0.94;
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(20, 13, 9, 0.82);
+  outline: none;
+}
+
+.overlay-quick-btn:active {
+  transform: scale(0.96);
+}
+
+#battle-mode-toggle {
+  padding: 5px 8px 5px 9px;
+  gap: 6px;
+}
+
+.quick-btn-icon {
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+#overlay-pause-toggle[aria-pressed="true"] {
+  opacity: 0.56;
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+  background: rgba(54, 30, 8, 0.68);
+}
+
+.quick-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(168, 162, 158, 0.75);
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#overlay-tiktok-toggle[data-status="connected"] {
+  opacity: 0.48;
+  border-color: rgba(52, 211, 153, 0.52);
+  color: #a7f3d0;
+}
+
+#overlay-tiktok-toggle[data-status="connected"] .quick-status-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+#overlay-tiktok-toggle[data-status="connecting"] {
+  opacity: 0.62;
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #fde68a;
+}
+
+#overlay-tiktok-toggle[data-status="connecting"] .quick-status-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+  animation: lbTimerPulse 1s ease-in-out infinite;
+}
+
+#overlay-tiktok-toggle[data-status="error"] {
+  opacity: 0.62;
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+#overlay-tiktok-toggle[data-status="error"] .quick-status-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.85);
+}
+
+.battle-toggle-label {
+  line-height: 1;
+  pointer-events: none;
+}
+
+.battle-toggle-track {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background-color 0.22s ease;
+  flex-shrink: 0;
+}
+
+.battle-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f5f5f4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+}
+
+#battle-mode-toggle[aria-checked="true"] {
+  opacity: 0.42;
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+#battle-mode-toggle[aria-checked="true"]:hover,
+#battle-mode-toggle[aria-checked="true"]:focus-visible {
+  opacity: 0.96;
+}
+
+#battle-mode-toggle[aria-checked="true"] .battle-toggle-track {
+  background: rgba(245, 158, 11, 0.88);
+}
+
+#battle-mode-toggle[aria-checked="true"] .battle-toggle-thumb {
+  transform: translateX(12px);
+  background: #fffbeb;
+}
+
+/* -------------------------------------------------------------------------
+   Battle Mode Layout State — TikTok Battle Split (with Camera Zoom Transition)
+   ------------------------------------------------------------------------- */
+#leaderboard-panel,
+#top-gifters-rack,
+#paper-queue-badge,
+#country-bubble-layer {
+  transition:
+    opacity 0.36s cubic-bezier(0.25, 0.9, 0.3, 1),
+    transform 0.48s cubic-bezier(0.25, 0.9, 0.3, 1),
+    visibility 0.36s;
+}
+
+#stage-container.vip-spotlight #desk-photo-bg {
+  transform: scale(1.09);
+}
+
+#stage-container.vip-spotlight #leaderboard-panel {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translate3d(-26px, 0, 0) scale(0.92);
+}
+
+#stage-container.vip-spotlight #top-gifters-rack {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translate3d(0, -26px, 0) scale(0.92);
+}
+
+#stage-container.vip-spotlight #paper-queue-badge {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translate3d(-16px, 16px, 0) scale(0.88);
+}
+
+/* Battle Mode: tuck queue counters onto the lower-left corner of the paper sheet */
+#stage-container.battle-mode:not(.vip-spotlight) #paper-queue-badge {
+  left: 51.6%;
+  top: 58.6%;
+  transform: scale(0.76);
+  transform-origin: left top;
+}
+
+#stage-container.vip-spotlight #country-bubble-layer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #shoutout-caption {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Embedded LiveFX Camera & Effects Pane (LEFT Half in TikTok Battle Band) */
+#livefx-camera-pane {
+  position: absolute;
+  top: 18.5%;
+  left: 1.5%;
+  width: 48%;
+  height: 45.5%;
+  z-index: 0;
+  background: #050507;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1.5px solid rgba(251, 191, 36, 0.36);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-18px, 0, 0) scale(0.96);
+  transition:
+    opacity 0.42s cubic-bezier(0.25, 0.9, 0.3, 1),
+    transform 0.48s cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+
+#livefx-output-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #000;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #livefx-camera-pane {
+  z-index: 4;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Discreet Pinned Quick-Effects Dock (directly below camera, Battle Mode only) */
+#battle-quick-effects {
+  position: absolute;
+  top: 65.2%;
+  left: 1.5%;
+  width: 48%;
+  z-index: 88;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 2px 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 6px, 0);
+  transition:
+    opacity 0.28s ease,
+    transform 0.32s cubic-bezier(0.25, 0.9, 0.3, 1),
+    visibility 0.28s;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #battle-quick-effects.has-items {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+.quick-fx-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 1;
+  box-shadow: none;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.14s ease;
+}
+
+.quick-fx-btn:hover,
+.quick-fx-btn:focus-visible {
+  background: rgba(20, 14, 10, 0.34);
+  border-color: rgba(251, 191, 36, 0.42);
+  transform: scale(1.08);
+  outline: none;
+}
+
+.quick-fx-btn:active,
+.quick-fx-btn.triggered {
+  transform: scale(0.9);
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.quick-fx-icon {
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+}
+
+#stage-container.battle-mode #desk-shimmer {
+  background:
+    radial-gradient(circle at 74% 41%, rgba(253, 224, 71, 0.34) 0%, rgba(245, 158, 11, 0.14) 38%, transparent 74%),
+    linear-gradient(125deg, transparent 22%, rgba(254, 240, 138, 0.42) 48%, rgba(251, 191, 36, 0.18) 54%, transparent 76%);
+}
+
+/* TikTok Battle Mode Side-by-Side Split: LEFT = LiveFX Camera, RIGHT = Drawing Canvas */
+#stage-container.battle-mode #paper-sheet {
+  top: 18.5%;
+  left: 50.5%;
+  width: 48%;
+  height: 45.5%;
+  padding: 5% 5% 4% 5%;
+  border-radius: 8px;
+  justify-content: center;
+  transform: translate3d(0, 0, 0) rotate(0deg);
+}
+
+#stage-container.battle-mode #paper-sheet.slide-out {
+  transform: translate3d(130%, 10%, 0) rotate(12deg);
+  opacity: 0.85;
+}
+
+#stage-container.battle-mode #paper-sheet.slide-in-prep {
+  transition: none !important;
+  transform: translate3d(130%, -10%, 0) rotate(-8deg);
+  opacity: 1;
+}
+
+#stage-container.battle-mode #portrait-stage-box {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 76%;
+  aspect-ratio: 1 / 1.06;
+  flex: 0 1 auto;
+}
+
+#stage-container.battle-mode #signature-wrapper {
+  margin-top: 3.5%;
+  height: 16%;
+  flex: none;
+}
+
+#stage-container.battle-mode #signature-text {
+  font-size: clamp(0.92rem, 2.1vh, 1.4rem);
+}
+
+#stage-container.battle-mode #paper-tier-badge {
+  top: 8px;
+  left: 9px;
+  font-size: 7.5px;
+  padding: 1.5px 5px;
+}
+
+/* Battle Mode Right-Column TOP 10 Leaderboard (directly below the drawing canvas: Top 5 -> auto-scroll 6-10) */
+#stage-container.battle-mode:not(.vip-spotlight) #leaderboard-panel {
+  top: 65.5%;
+  left: 50.5%;
+  right: auto;
+  bottom: 2.5%;
+  width: 48%;
+  padding: 7px 8px 6px;
+  border-radius: 12px;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) .lb-header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+  gap: 6px;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) .lb-title {
+  font-size: clamp(11px, 2.4vw, 14px);
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #leaderboard-scroll {
+  overflow: hidden;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 1px;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) #leaderboard-list li {
+  padding: 4px 6px;
+  gap: 5px;
+}
+
+#stage-container.battle-mode:not(.vip-spotlight) .lb-footer {
+  margin-top: 4px;
+  padding-top: 3px;
+  font-size: clamp(8px, 1.7vw, 9.5px);
+}
+
+/* -------------------------------------------------------------------------
+   Party Mode Full-Scene Background (replaces wooden desk while Fiesta is active)
+   ------------------------------------------------------------------------- */
+#party-scene-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.32s ease;
+  will-change: opacity, filter, transform;
+}
+
+#stage-container.party-mode #party-scene-bg {
+  opacity: 1;
+  animation: party-scene-bg-flash 1.55s ease-in-out infinite;
+}
+
+@keyframes party-scene-bg-flash {
+  0%, 100% {
+    filter: brightness(0.88) saturate(1.15) hue-rotate(0deg);
+    transform: scale(1);
+  }
+  12% {
+    filter: brightness(1.48) saturate(1.6) hue-rotate(22deg);
+    transform: scale(1.022);
+  }
+  24% {
+    filter: brightness(0.76) saturate(1.08) hue-rotate(-12deg);
+    transform: scale(1);
+  }
+  44% {
+    filter: brightness(1.38) saturate(1.52) hue-rotate(-32deg);
+    transform: scale(1.016);
+  }
+  58% {
+    filter: brightness(0.72) saturate(1.05) hue-rotate(10deg);
+    transform: scale(1);
+  }
+  74% {
+    filter: brightness(1.56) saturate(1.68) hue-rotate(38deg);
+    transform: scale(1.028);
+  }
+  88% {
+    filter: brightness(0.84) saturate(1.12) hue-rotate(-16deg);
+    transform: scale(1);
+  }
+}
+
+/* -------------------------------------------------------------------------
+   Genkidama Fullscreen Mode — Expands LiveFX camera to full 9:16 stage
+   while Genkidama is charging, ready, launching, or playing its attack video
+   ------------------------------------------------------------------------- */
+#stage-container.genkidama-fullscreen #livefx-camera-pane {
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  z-index: 75 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  transition:
+    top 0.36s cubic-bezier(0.25, 0.9, 0.3, 1),
+    left 0.36s cubic-bezier(0.25, 0.9, 0.3, 1),
+    width 0.36s cubic-bezier(0.25, 0.9, 0.3, 1),
+    height 0.36s cubic-bezier(0.25, 0.9, 0.3, 1),
+    border-radius 0.36s ease,
+    opacity 0.28s ease;
+}
+
+#stage-container.genkidama-fullscreen #battle-quick-effects,
+#stage-container.genkidama-fullscreen #shoutout-caption,
+#stage-container.genkidama-fullscreen #paper-queue-badge {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* -------------------------------------------------------------------------
+   VIP Spotlight Mode (Auto-enabled for Los Tuanis / VIPs & above)
+   Always takes over the full 9:16 screen — even when Battle Mode is ON,
+   hiding the LiveFX camera pane until the VIP drawing finishes.
+   ------------------------------------------------------------------------- */
+#stage-container.vip-spotlight #livefx-camera-pane {
+  z-index: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(-24px, 0, 0) scale(0.95);
+}
+
+/* Keep the camera iframe compositor-active behind opaque #desk-photo-bg (z-index: 1)
+   during VIP Spotlight in Battle Mode so Chromium never suspends the live video stream. */
+#stage-container.battle-mode.vip-spotlight #livefx-camera-pane {
+  z-index: 0 !important;
+  opacity: 0.01 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+#stage-container.vip-spotlight #desk-shimmer {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(253, 224, 71, 0.34) 0%, rgba(245, 158, 11, 0.14) 38%, transparent 74%),
+    linear-gradient(125deg, transparent 22%, rgba(254, 240, 138, 0.42) 48%, rgba(251, 191, 36, 0.18) 54%, transparent 76%);
+}
+
+#stage-container.vip-spotlight #paper-sheet {
+  top: 4%;
+  left: 3%;
+  width: 94%;
+  height: 86%;
+  padding: 4.5% 4.5% 3.5% 4.5%;
+  justify-content: center;
+  transform: translate3d(0, 0, 0) rotate(0deg);
+}
+
+#stage-container.vip-spotlight #paper-sheet.slide-out {
+  transform: translate3d(120%, 14%, 0) rotate(14deg);
+  opacity: 0.85;
+}
+
+#stage-container.vip-spotlight #paper-sheet.slide-in-prep {
+  transition: none !important;
+  transform: translate3d(120%, -12%, 0) rotate(-8deg);
+  opacity: 1;
+}
+
+#stage-container.vip-spotlight #portrait-stage-box {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 82%;
+  aspect-ratio: 1 / 1.06;
+  flex: 0 1 auto;
+}
+
+@media (max-aspect-ratio: 4 / 5) {
+  #stage-container.vip-spotlight #portrait-stage-box {
+    width: 100%;
+  }
+}
+
+@media (min-aspect-ratio: 4 / 5) {
+  #stage-container.vip-spotlight #portrait-stage-box {
+    height: 78%;
+  }
+}
+
+#stage-container.vip-spotlight #signature-wrapper {
+  margin-top: 2.5%;
+  height: 14%;
+  flex: none;
+}
+
+#stage-container.vip-spotlight #signature-text {
+  font-size: clamp(1.5rem, 3.9vh, 2.5rem);
+}

@@ -46,144 +46,58 @@
     const overlayTikTokToggle = document.getElementById("overlay-tiktok-toggle");
     const overlayTikTokLabel = document.getElementById("overlay-tiktok-label");
 
-    let overlayTikTokStatus = "disconnected";
-    let lastTikTokInfo = null;
     let activeLanguage = "en";
     let activeShoutout = null;
     let activePaperTierMeta = null;
 
-    function syncPauseQuickButton() {
-      if (!overlayPauseToggle) return;
-      const paused = Boolean(state.animationPaused);
-      overlayPauseToggle.setAttribute("aria-pressed", paused ? "true" : "false");
-      overlayPauseToggle.title = paused ? t("overlay.quick.resumeTitle") : t("overlay.quick.pauseTitle");
-      const iconEl = overlayPauseToggle.querySelector(".quick-btn-icon");
-      if (iconEl) iconEl.textContent = paused ? "▶" : "⏸";
-      if (overlayPauseLabel) {
-        overlayPauseLabel.textContent = paused ? t("overlay.quick.resume") : t("overlay.quick.pause");
+    const overlayModes = window.MysticOverlayModes
+      ? window.MysticOverlayModes.create({
+          stageContainer,
+          paperSheet,
+          battleModeToggle,
+          overlayPauseToggle,
+          overlayPauseLabel,
+          overlayTikTokToggle,
+          overlayTikTokLabel,
+          socket,
+          t,
+          getState: () => state,
+          onTogglePause: () => togglePause(),
+          onParkHand: () => parkHandResting(),
+          onSyncLeaderboardScroll: () => syncLeaderboardScroll(),
+          onApplyCaptionLayout: () => applyCaptionBoxLayout()
+        })
+      : null;
+
+    const syncPauseQuickButton = () => overlayModes?.syncPauseQuickButton();
+    const syncTikTokQuickButton = (info) => overlayModes?.syncTikTokQuickButton(info);
+    const setVipSpotlight = (enabled) => Boolean(overlayModes?.setVipSpotlight(enabled));
+
+    window.MysticOverlayQuickEffects?.create({
+      container: document.getElementById("battle-quick-effects"),
+      socket
+    });
+
+    const genkidamaSync = window.MysticOverlayGenkidamaSync?.create({
+      socket,
+      isPaused: () => Boolean(state.animationPaused),
+      onPause: () => {
+        if (!state.animationPaused) togglePause({ fromGenkidama: true });
+      },
+      onResume: () => {
+        if (state.animationPaused) togglePause({ fromGenkidama: true });
+      },
+      onFullscreenChange: (active) => {
+        stageContainer?.classList.toggle("genkidama-fullscreen", Boolean(active));
       }
-    }
+    });
 
-    function syncTikTokQuickButton(info) {
-      if (info) lastTikTokInfo = info;
-      const src = info || lastTikTokInfo;
-      const status = src?.status || (src?.connected ? "connected" : "disconnected");
-      overlayTikTokStatus = status;
-      if (!overlayTikTokToggle) return;
-      overlayTikTokToggle.setAttribute("data-status", status);
-      const userLabel = src?.username ? `@${String(src.username).replace(/^@/, "")}` : "TikTok LIVE";
-      if (status === "connected") {
-        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.live");
-        overlayTikTokToggle.title = t("overlay.quick.connectedTitle", { user: userLabel });
-      } else if (status === "connecting") {
-        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.connecting");
-        overlayTikTokToggle.title = t("overlay.quick.connectingTitle", { user: userLabel });
-      } else if (status === "error") {
-        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.retry");
-        overlayTikTokToggle.title = src?.message || t("overlay.quick.errorTitle");
-      } else {
-        if (overlayTikTokLabel) overlayTikTokLabel.textContent = t("overlay.quick.tiktok");
-        overlayTikTokToggle.title = t("overlay.quick.connectTitle", { user: userLabel });
+    window.MysticOverlayPartySync?.create({
+      socket,
+      onPartyModeChange: (active) => {
+        stageContainer?.classList.toggle("party-mode", Boolean(active));
       }
-    }
-
-    let activeCameraZoomAnim = null;
-
-    function animateCanvasCameraZoom(applyLayoutChange) {
-      if (
-        !paperSheet ||
-        typeof paperSheet.animate !== "function" ||
-        paperSheet.classList.contains("slide-out") ||
-        paperSheet.classList.contains("slide-in-prep")
-      ) {
-        applyLayoutChange();
-        return;
-      }
-
-      if (activeCameraZoomAnim) {
-        try {
-          activeCameraZoomAnim.cancel();
-        } catch {}
-        activeCameraZoomAnim = null;
-      }
-
-      const wasFull =
-        stageContainer?.classList.contains("battle-mode") ||
-        stageContainer?.classList.contains("vip-spotlight");
-      const first = paperSheet.getBoundingClientRect();
-
-      applyLayoutChange();
-
-      const isFull =
-        stageContainer?.classList.contains("battle-mode") ||
-        stageContainer?.classList.contains("vip-spotlight");
-      const last = paperSheet.getBoundingClientRect();
-
-      if (!first.width || !last.width || !first.height || !last.height) return;
-
-      const dx = first.left + first.width / 2 - (last.left + last.width / 2);
-      const dy = first.top + first.height / 2 - (last.top + last.height / 2);
-      const sx = first.width / last.width;
-      const sy = first.height / last.height;
-      if (
-        Math.abs(dx) < 1 &&
-        Math.abs(dy) < 1 &&
-        Math.abs(sx - 1) < 0.01 &&
-        Math.abs(sy - 1) < 0.01
-      ) {
-        return false;
-      }
-
-      const startRot = wasFull ? 0 : 1.8;
-      const endRot = isFull ? 0 : 1.8;
-
-      activeCameraZoomAnim = paperSheet.animate(
-        [
-          {
-            transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)}) rotate(${startRot}deg)`
-          },
-          {
-            transform: `translate3d(0, 0, 0) scale(1, 1) rotate(${endRot}deg)`
-          }
-        ],
-        {
-          duration: 480,
-          easing: "cubic-bezier(0.25, 0.9, 0.3, 1)"
-        }
-      );
-
-      activeCameraZoomAnim.onfinish = () => {
-        activeCameraZoomAnim = null;
-      };
-      activeCameraZoomAnim.oncancel = () => {
-        activeCameraZoomAnim = null;
-      };
-      return true;
-    }
-
-    function setBattleMode(enabled) {
-      const next = Boolean(enabled);
-      if (stageContainer) {
-        const wasActive = stageContainer.classList.contains("battle-mode");
-        if (next !== wasActive) {
-          animateCanvasCameraZoom(() => {
-            stageContainer.classList.toggle("battle-mode", next);
-          });
-        }
-      }
-      if (battleModeToggle) {
-        battleModeToggle.setAttribute("aria-checked", next ? "true" : "false");
-        battleModeToggle.title = next
-          ? t("overlay.quick.battleExitTitle")
-          : t("overlay.quick.battleEnterTitle");
-      }
-      if (!state.isBusy) {
-        parkHandResting();
-      }
-      if (!next) {
-        requestAnimationFrame(syncLeaderboardScroll);
-      }
-    }
+    });
 
     function applyOverlayLanguage(lang) {
       activeLanguage = i18n ? i18n.setLanguage(lang) : "en";
@@ -192,14 +106,7 @@
       if (shoutoutCaption) {
         shoutoutCaption.setAttribute("data-drag-hint", t("overlay.dragHint"));
       }
-      if (battleModeToggle) {
-        const isBattle = stageContainer?.classList.contains("battle-mode");
-        battleModeToggle.title = isBattle
-          ? t("overlay.quick.battleExitTitle")
-          : t("overlay.quick.battleEnterTitle");
-      }
-      syncPauseQuickButton();
-      syncTikTokQuickButton();
+      overlayModes?.refreshLanguage();
       if (captionBoxState && captionBoxState.editMode) {
         showShoutoutCaption("@Fran_tardencilla", "super_big", t("tier.super_big.label"), {
           persist: true,
@@ -223,42 +130,6 @@
       if (!state.isBusy) {
         reportStatus(state.animationPaused ? getPausedStatusText() : t("status.ready"), false);
       }
-    }
-
-    if (battleModeToggle) {
-      battleModeToggle.addEventListener("click", () => {
-        const isActive = stageContainer?.classList.contains("battle-mode");
-        setBattleMode(!isActive);
-      });
-    }
-
-    if (overlayPauseToggle) {
-      overlayPauseToggle.addEventListener("click", () => {
-        togglePause();
-      });
-    }
-
-    if (overlayTikTokToggle) {
-      overlayTikTokToggle.addEventListener("click", () => {
-        if (overlayTikTokStatus === "connected" || overlayTikTokStatus === "connecting") {
-          socket.emit("tiktok:disconnect", (response) => {
-            if (response?.status) syncTikTokQuickButton(response.status);
-          });
-        } else {
-          syncTikTokQuickButton({ status: "connecting", connected: false });
-          socket.emit("tiktok:connect", {}, (response) => {
-            if (response?.status) {
-              syncTikTokQuickButton(response.status);
-            } else if (response && !response.ok) {
-              syncTikTokQuickButton({
-                status: "error",
-                connected: false,
-                message: response.error
-              });
-            }
-          });
-        }
-      });
     }
 
     const TOP_GIFTER_TTL_MS = 2 * 60 * 1000;
@@ -925,13 +796,24 @@
       scale: 1.0,
       editMode: false
     };
+    const vipCaptionBoxState = {
+      x: 14,
+      y: 10.5,
+      width: 72,
+      scale: 0.86
+    };
+
+    function isVipCaptionMode() {
+      return Boolean(stageContainer?.classList.contains("vip-spotlight"));
+    }
 
     function applyCaptionBoxLayout() {
       if (!shoutoutCaption) return;
-      shoutoutCaption.style.left = `${captionBoxState.x}%`;
-      shoutoutCaption.style.top = `${captionBoxState.y}%`;
-      shoutoutCaption.style.width = `${captionBoxState.width}%`;
-      shoutoutCaption.style.setProperty("--cap-scale", String(captionBoxState.scale));
+      const box = isVipCaptionMode() ? vipCaptionBoxState : captionBoxState;
+      shoutoutCaption.style.left = `${box.x}%`;
+      shoutoutCaption.style.top = `${box.y}%`;
+      shoutoutCaption.style.width = `${box.width}%`;
+      shoutoutCaption.style.setProperty("--cap-scale", String(box.scale));
     }
 
     function setCaptionEditMode(enabled) {
@@ -948,36 +830,51 @@
     }
 
     // Direct drag-and-drop on #shoutout-caption when Drag Mode is active
+    // Saves independently to vipCaptionBox (full-screen VIP mode) vs captionBox (normal mode)
     if (shoutoutCaption) {
       let dragActive = false;
       let dragStartX = 0;
       let dragStartY = 0;
       let origBoxX = 0;
       let origBoxY = 0;
+      let dragTargetIsVip = false;
       let lastSyncAt = 0;
 
       const pushDraggedBox = (force = false) => {
         const now = Date.now();
         if (!force && now - lastSyncAt < 60) return;
         lastSyncAt = now;
-        socket.emit("overlay:config:update", {
-          captionBox: {
-            x: captionBoxState.x,
-            y: captionBoxState.y,
-            width: captionBoxState.width,
-            scale: captionBoxState.scale
-          }
-        });
+        if (dragTargetIsVip) {
+          socket.emit("overlay:config:update", {
+            vipCaptionBox: {
+              x: vipCaptionBoxState.x,
+              y: vipCaptionBoxState.y,
+              width: vipCaptionBoxState.width,
+              scale: vipCaptionBoxState.scale
+            }
+          });
+        } else {
+          socket.emit("overlay:config:update", {
+            captionBox: {
+              x: captionBoxState.x,
+              y: captionBoxState.y,
+              width: captionBoxState.width,
+              scale: captionBoxState.scale
+            }
+          });
+        }
       };
 
       shoutoutCaption.addEventListener("pointerdown", (event) => {
         if (!captionBoxState.editMode) return;
         event.preventDefault();
         dragActive = true;
+        dragTargetIsVip = isVipCaptionMode();
+        const box = dragTargetIsVip ? vipCaptionBoxState : captionBoxState;
         dragStartX = event.clientX;
         dragStartY = event.clientY;
-        origBoxX = captionBoxState.x;
-        origBoxY = captionBoxState.y;
+        origBoxX = box.x;
+        origBoxY = box.y;
         shoutoutCaption.classList.add("dragging");
         try {
           shoutoutCaption.setPointerCapture(event.pointerId);
@@ -990,8 +887,9 @@
         if (!stageRect.width || !stageRect.height) return;
         const dxPct = ((event.clientX - dragStartX) / stageRect.width) * 100;
         const dyPct = ((event.clientY - dragStartY) / stageRect.height) * 100;
-        captionBoxState.x = Number(Math.max(0, Math.min(95, origBoxX + dxPct)).toFixed(1));
-        captionBoxState.y = Number(Math.max(0, Math.min(95, origBoxY + dyPct)).toFixed(1));
+        const box = dragTargetIsVip ? vipCaptionBoxState : captionBoxState;
+        box.x = Number(Math.max(0, Math.min(95, origBoxX + dxPct)).toFixed(1));
+        box.y = Number(Math.max(0, Math.min(95, origBoxY + dyPct)).toFixed(1));
         applyCaptionBoxLayout();
         pushDraggedBox(false);
       });
@@ -1028,12 +926,29 @@
     tierFanfareAudio.addEventListener("ended", () => setFanfareAudioDucking(false));
     tierFanfareAudio.addEventListener("error", () => setFanfareAudioDucking(false));
 
-    function playTierFanfareAudio() {
-      if (!state.soundEnabled) return;
+    function stopTierFanfareAudio() {
       try {
         tierFanfareAudio.pause();
         tierFanfareAudio.currentTime = 0;
-        tierFanfareAudio.volume = Math.max(0.45, Math.min(1, Number(state.soundVolume) || 0.9));
+      } catch {}
+      setFanfareAudioDucking(false);
+    }
+
+    function playTierFanfareAudio(category) {
+      // Trumpet fanfare is strictly limited to Super VIPs ("big") and Legends ("super_big")
+      if (category !== "big" && category !== "super_big") {
+        stopTierFanfareAudio();
+        return;
+      }
+      if (!state.soundEnabled) return;
+      const vol = Number.isFinite(Number(state.soundVolume))
+        ? Math.max(0, Math.min(1, Number(state.soundVolume)))
+        : 0.9;
+      if (vol <= 0) return;
+      try {
+        tierFanfareAudio.pause();
+        tierFanfareAudio.currentTime = 0;
+        tierFanfareAudio.volume = vol;
         setFanfareAudioDucking(true);
         fanfareDuckRestoreTimer = setTimeout(() => setFanfareAudioDucking(false), 5000);
         const attempt = tierFanfareAudio.play();
@@ -1150,7 +1065,9 @@
       showShoutoutCaption(username, cat, label);
 
       if (cat === "big" || cat === "super_big") {
-        playTierFanfareAudio();
+        playTierFanfareAudio(cat);
+      } else {
+        stopTierFanfareAudio();
       }
     }
 
@@ -2436,9 +2353,12 @@
       };
     }
 
-    async function swapPaperSheet() {
+    async function swapPaperSheet({ markBlank = false } = {}) {
+      stopTierFanfareAudio();
       if (!state.hasActiveSheet) {
-        state.hasActiveSheet = true;
+        if (!markBlank) {
+          state.hasActiveSheet = true;
+        }
         return;
       }
       reportStatus(t("status.swapping"), true);
@@ -2476,6 +2396,7 @@
       playPaperSlideSound();
       paperSheet.classList.remove("slide-in-prep");
       await new Promise((r) => setTimeout(r, Math.max(250, Math.round(560 / swapScale))));
+      state.hasActiveSheet = !markBlank;
     }
 
     function renderGiftTallyList(gifts) {
@@ -2918,20 +2839,6 @@
         : t("status.pausedEmpty");
     }
 
-    function setVipSpotlight(enabled) {
-      if (!stageContainer) return false;
-      const next = Boolean(enabled);
-      const wasActive = stageContainer.classList.contains("vip-spotlight");
-      if (next === wasActive) return false;
-      const animated = animateCanvasCameraZoom(() => {
-        stageContainer.classList.toggle("vip-spotlight", next);
-      });
-      if (!next && !stageContainer.classList.contains("battle-mode")) {
-        requestAnimationFrame(syncLeaderboardScroll);
-      }
-      return Boolean(animated);
-    }
-
     async function processQueue() {
       if (state.isBusy || state.animationPaused || state.queue.length === 0) return;
       state.isBusy = true;
@@ -3003,6 +2910,13 @@
               reportStatus(t("status.finished", { name: job.name }), false);
               const restDelayMs = Math.max(220, Math.round(950 / getQueueSpeedBoost()));
               await waitPausable(restDelayMs);
+            }
+
+            // When the queue is empty after a finished drawing's hold time expires,
+            // remove the finished sheet and bring in a clean blank sheet instead of
+            // leaving the last portrait on screen indefinitely.
+            if (state.queue.length === 0 && !state.animationPaused) {
+              await swapPaperSheet({ markBlank: true });
             }
           } catch (jobErr) {
             console.error("[OVERLAY] Error drawing portrait:", jobErr);
@@ -3181,7 +3095,10 @@
 
     window.enqueueDrawing = enqueueDrawing;
 
-    function togglePause() {
+    function togglePause({ fromGenkidama = false } = {}) {
+      if (!fromGenkidama) {
+        genkidamaSync?.notifyManualToggle();
+      }
       const activeAudio = getActivePhaseAudio();
       if (!state.animationPaused) {
         state.animationPaused = true;
@@ -3251,6 +3168,7 @@
         state.soundEnabled = cfg.soundEnabled;
         if (!state.soundEnabled) {
           stopAllPencilSounds();
+          stopTierFanfareAudio();
         } else if (state.animationRunning && !state.animationPaused) {
           startTrack(getActivePhaseAudio());
         }
@@ -3324,6 +3242,14 @@
         if (Number.isFinite(Number(cfg.captionBox.y))) captionBoxState.y = Number(cfg.captionBox.y);
         if (Number.isFinite(Number(cfg.captionBox.width))) captionBoxState.width = Number(cfg.captionBox.width);
         if (Number.isFinite(Number(cfg.captionBox.scale))) captionBoxState.scale = Number(cfg.captionBox.scale);
+        applyCaptionBoxLayout();
+      }
+
+      if (cfg.vipCaptionBox && typeof cfg.vipCaptionBox === "object") {
+        if (Number.isFinite(Number(cfg.vipCaptionBox.x))) vipCaptionBoxState.x = Number(cfg.vipCaptionBox.x);
+        if (Number.isFinite(Number(cfg.vipCaptionBox.y))) vipCaptionBoxState.y = Number(cfg.vipCaptionBox.y);
+        if (Number.isFinite(Number(cfg.vipCaptionBox.width))) vipCaptionBoxState.width = Number(cfg.vipCaptionBox.width);
+        if (Number.isFinite(Number(cfg.vipCaptionBox.scale))) vipCaptionBoxState.scale = Number(cfg.vipCaptionBox.scale);
         applyCaptionBoxLayout();
       }
 
